@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 extension Survey {
@@ -109,8 +110,7 @@ struct Thumbnail: View {
         Color.paper
       }
     }.clipShape(RoundedRectangle(cornerRadius: 9)).task(id: shot.id) {
-      let url = Files.dir(s).appendingPathComponent(shot.file)
-      image = await Task.detached { Draw.thumbnail(url, size: 280) }.value
+      image = await Task.detached { VideoFrames.image(shot, at: Files.dir(s), size: 280) }.value
     }
   }
 }
@@ -181,6 +181,53 @@ struct AreaDetail: View {
 }
 struct ScanNotes: View {
   let survey: Survey
+  let save: (Survey) -> Void
+  @State private var player: AVPlayer?
+  @State private var playing = false
+  func setPassage(_ link: RouteCrossing, _ value: Bool?) {
+    var draft = survey
+    guard let i = draft.analysis?.crossings?.firstIndex(where: { $0.id == link.id }) else { return }
+    draft.analysis?.crossings?[i].confirmed = value
+    save(draft)
+  }
+  @ViewBuilder func passage(_ link: RouteCrossing) -> some View {
+    Section("Possible doorway") {
+      CeilingPlan(survey: survey, patches: [], marker: link.center)
+      Text(
+        "Your route crossed this wall in both directions. The opening in the preview uses an estimated width of up to 90 cm and height of up to 2.1 m."
+      ).font(.footnote)
+      HStack {
+        ForEach(Array(link.photos.prefix(2).enumerated()), id: \.offset) { _, id in
+          if let shot = survey.shots.first(where: { $0.id == id }) {
+            Button {
+              photo = shot
+            } label: {
+              PhotoTile(s: survey, shot: shot)
+            }.buttonStyle(.borderless)
+          }
+        }
+      }
+      ForEach(link.times, id: \.self) { t in
+        Button {
+          let v = AVPlayer(url: Files.dir(survey).appendingPathComponent(VideoFrames.movie))
+          v.seek(to: CMTime(seconds: max(0, t - 2), preferredTimescale: 600))
+          player = v
+          playing = true
+        } label: {
+          Label(
+            String(format: "Watch pass at %d:%02d", Int(t) / 60, Int(t) % 60),
+            systemImage: "play.circle")
+        }
+      }
+      if let accepted = link.confirmed {
+        Label(accepted ? "Opening added to preview" : "Wall kept", systemImage: "checkmark")
+        Button("Undo decision") { setPassage(link, nil) }
+      } else {
+        Button("Add opening to preview") { setPassage(link, true) }
+        Button("Keep wall") { setPassage(link, false) }
+      }
+    }
+  }
   @State private var part: Part?
   @State private var photo: Shot?
   var body: some View {
@@ -189,6 +236,16 @@ struct ScanNotes: View {
         ForEach(survey.warnings.indices, id: \.self) { i in Text(survey.warnings[i]) }
       } else if let a = survey.analysis {
         ForEach(survey.issues.indices, id: \.self) { i in Text(survey.issues[i]) }
+        if let fit = a.layout {
+          Section("Squared layout") {
+            LabeledContent("Walls aligned", value: String(fit.adjustedWalls))
+            LabeledContent("Largest endpoint shift", value: metres(fit.maxShift))
+            Text(
+              "The plan and dollhouse use a shared alignment. Tap a wall to compare its width with the original measurement."
+            ).font(.footnote)
+          }
+        }
+        ForEach(a.crossings ?? []) { link in passage(link) }
         if let m = a.mesh {
           Section("Reconstruction") {
             LabeledContent("Mesh", value: m.partial ? "Partial" : "Across route")
@@ -208,6 +265,7 @@ struct ScanNotes: View {
               let check = flags[i]
               VStack(alignment: .leading, spacing: 7) {
                 Text(check.message)
+                CeilingPlan(survey: survey, patches: [], marker: check.center)
                 HStack {
                   ForEach([check.reference, check.revisit], id: \.self) { id in
                     if let s = survey.shots.first(where: { $0.id == id }) {
@@ -268,6 +326,13 @@ struct ScanNotes: View {
         }
       }
     }.navigationTitle("Scan notes")
+      .sheet(
+        isPresented: $playing,
+        onDismiss: {
+          player?.pause()
+          player = nil
+        }
+      ) { VideoPlayer(player: player).onAppear { player?.play() } }
       .sheet(item: $part) { p in PartSheet(p: p, s: survey) }
       .sheet(item: $photo) { v in PhotoPage(s: survey, shot: v) }
   }
@@ -276,16 +341,17 @@ struct ScanNotes: View {
 private struct CeilingPlan: View {
   let survey: Survey
   let patches: [P]
+  var marker: P? = nil
   var body: some View {
     Canvas { context, size in
-      let map = PlanMap(size, survey.bounds, margin: 0.06)
+      let map = PlanMap(size, survey, margin: 0.06)
       let unit = max(CGFloat(1.5), 0.45 * map.scale)
       for p in patches {
         let c = map.pt(p)
         let patch = CGRect(x: c.x - unit / 2, y: c.y - unit / 2, width: unit, height: unit)
         context.fill(Path(patch), with: .color(.blue.opacity(0.36)))
       }
-      for r in survey.rooms {
+      for r in survey.fitted.rooms {
         for wall in r.walls {
           var path = Path()
           path.move(to: map.pt(wall.start))
@@ -293,6 +359,13 @@ private struct CeilingPlan: View {
           context.stroke(path, with: .color(.ink), lineWidth: 1.7)
         }
       }
-    }.frame(height: 176).accessibilityLabel("Observed ceiling coverage")
+      if let marker {
+        let c = map.pt(marker)
+        let ring = Path(ellipseIn: CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16))
+        context.fill(ring, with: .color(.white))
+        context.stroke(ring, with: .color(.coral), lineWidth: 4)
+      }
+    }.frame(height: 176).accessibilityLabel(
+      marker == nil ? "Observed ceiling coverage" : "Location on plan")
   }
 }

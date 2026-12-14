@@ -38,6 +38,23 @@ let map = PlanMap(CGSize(width: 400, height: 400), model.bounds)
 let door = model.rooms[0].parts.first { $0.kind == "door" }!
 check(map.nearest(map.pt(door.center), model.rooms[0].parts)?.kind == "door", "touch a doorway")
 try Files.fm.createDirectory(at: root, withIntermediateDirectories: true)
+var skewed = model.rooms[0]
+for i in skewed.parts.indices {
+  skewed.parts[i].center = LayoutFit.rotate(skewed.parts[i].center, 0.31)
+  skewed.parts[i].axis = LayoutFit.rotate(skewed.parts[i].axis, 0.31 + (i == 0 ? 0.019 : 0))
+}
+skewed.floors = skewed.floors.map { $0.map { LayoutFit.rotate($0, 0.31) } }
+let fit = LayoutFit.solve([skewed])
+let aligned = fit.rooms[0].walls
+check(
+  abs(dot(aligned[0].axis, aligned[1].axis)) < 0.0001 && fit.maxShift < 0.12
+    && abs(fit.area - 30) < 0.3, "shared orthogonal fit preserves rotated floor")
+var display = model
+display.analysis = Analysis(layout: fit)
+let rotated = PlanMap(CGSize(width: 400, height: 400), display)
+check(
+  length(flat(rotated.world(rotated.pt(door.center)) - door.center)) < 0.0001,
+  "plan projection is invertible")
 let small = try Export.prepare(model, full: false, root: root.appendingPathComponent("compact"))
 let full = try Export.prepare(model, full: true, root: root.appendingPathComponent("full"))
 check(small.count == 5 && full.count == 1, "sample exports")
@@ -102,9 +119,15 @@ func syntheticAnchor(_ id: String, _ x: Float, _ t: Double) -> MeshChunk {
 try mesh.persist(syntheticAnchor("A", -2, 1))
 try mesh.persist(syntheticAnchor("B", 6, 2))
 try mesh.persist(syntheticAnchor("A", 0, 3))
+try mesh.persist(syntheticAnchor("C", 0.01, 4))
 let m = try MeshJournal(original).finish(saved)
+let ranges = try JSONDecoder().decode(
+  [AnchorRecord].self, from: Data(contentsOf: original.appendingPathComponent("mesh_anchors.json")))
 check(
-  m.anchors == 2 && m.revisions == 3 && m.minimum.x == 0 && m.maximum.x == 6.5 && m.faces == 2,
+  ranges.map(\.vertexOffset) == [0, 3, 6] && ranges.map(\.faceOffset) == [0, 1, 2],
+  "preserve neighboring tile faces and offsets")
+check(
+  m.anchors == 3 && m.revisions == 4 && m.minimum.x == 0 && m.maximum.x == 6.5 && m.faces == 3,
   "latest version of both mesh tiles survives reload")
 let cloud = try CloudWriter(original)
 cloud.append(P(0, 2, 1), nil, 0)
@@ -204,6 +227,37 @@ for i in 0..<36 {
 Task.detached {
   await maker.finish()
   do {
+    let rows = RecordedFrame.read(videoDir)
+    var source = probe
+    source.time = rows[2].frame.time
+    source.pixels = [640, 480]
+    source.intrinsics = rows[2].frame.intrinsics
+    var backed = Survey(name: "Frame test", rooms: model.rooms, shots: [source])
+    VideoFrames.consolidate(&backed, base: videoDir, frames: Array(rows.dropLast()))
+    check(backed.shots[0].videoFrame == nil, "keep JPEG when movie and log disagree")
+    VideoFrames.consolidate(&backed, base: videoDir, frames: rows)
+    check(
+      backed.shots[0].videoFrame?.logIndex == 2
+        && VideoFrames.image(backed.shots[0], at: videoDir, size: 320) != nil,
+      "load a verified view from the movie")
+    var route = [RecordedFrame]()
+    for j in 0...60 {
+      var f = rows[0].frame
+      f.time = Double(j) * 0.15
+      f.pose[12] = j < 30 ? 5 + Float(j) / 15 : 7 - Float(j - 30) / 15
+      f.pose[13] = 3.5
+      route.append(RecordedFrame(index: j, frame: f))
+    }
+    var isolated = backed
+    isolated.rooms = [model.rooms[0]]
+    let links = RouteAnalysis.crossings(isolated, frames: route)
+    check(
+      links.count == 1 && links[0].confirmed == nil, "repeated unmodeled crossing is a hypothesis")
+    isolated.analysis = Analysis(layout: LayoutFit.solve(isolated.rooms), crossings: links)
+    isolated.analysis?.crossings?[0].confirmed = true
+    check(
+      isolated.fitted.parts.count == isolated.parts.count + 1,
+      "only the fitted copy receives a confirmed opening")
     let maskedURL = videoDir.appendingPathComponent("reviewed.mov")
     try await ReviewedVideo.write(
       videoDir.appendingPathComponent("walkthrough.mov"), to: maskedURL, ranges: [0.35...0.79])

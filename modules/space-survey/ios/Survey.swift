@@ -93,7 +93,9 @@ struct Shot: Codable, Identifiable, Hashable {
   var evidence: [Evidence]?
   var ceilingCells: Int?
   var visualPenalty: Float?
+  var contextScore: Float?
   var subject: P?
+  var videoFrame: FrameReference?
   var position: P { P(pose[12], pose[13], pose[14]) }
   var direction: P { -P(pose[8], pose[9], pose[10]) }
 
@@ -173,6 +175,10 @@ struct Survey: Codable, Identifiable, Hashable {
       }
       for zone in a.areas where zone.ceiling != "Good" {
         items.append("\(zone.name) · \(zone.ceiling) ceiling coverage.")
+      }
+      for link in a.crossings ?? [] where link.confirmed == nil {
+        items.append(
+          "Possible doorway at \(Int(link.times[0]))s. Check the two passes in Scan notes.")
       }
       for drift in a.drift where drift.flagged { items.append(drift.message) }
       if let m = a.mesh, m.partial {

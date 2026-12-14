@@ -164,6 +164,7 @@ final class SurveyEngine: @unchecked Sendable {
   var ceilings = [Cell: P]()
   var visits = [String: [Cell: Visit]]()
   var drift = [RepeatCheck]()
+  var resweep = ""
   var lastWarning: Double = -100
   var points: CloudWriter?
   init(_ base: URL) { self.base = base }
@@ -242,19 +243,39 @@ final class SurveyEngine: @unchecked Sendable {
           (Float(cell.x) + 0.5) * 0.45, (Float(cell.y) + 0.5) * 0.45, floorZ + b.mean)
       }
       s.ceilingCells = n
-      compare(floorCells, feature: "floor", shot: s)
-      for (id, cells) in wallCells { compare(cells, feature: id, shot: s) }
+      compare(floorCells, feature: "floor", shot: s, floorZ: floorZ)
+      for (id, cells) in wallCells {
+        compare(
+          cells, feature: id, shot: s, floorZ: floorZ,
+          wall: walls.first { $0.id == String(id.dropLast()) })
+      }
+      var ranges = [Float]()
+      for i in 1...5 {
+        for j in 1...5 {
+          if let d = f.observed(Float(i) / 6, Float(j) / 6) { ranges.append(d) }
+        }
+      }
+      if ranges.count >= 6 {
+        ranges.sort()
+        let median = ranges[ranges.count / 2]
+        let spread = ranges[3 * ranges.count / 4] - ranges[ranges.count / 4]
+        s.contextScore =
+          min(1.1, median / 3.6) + min(spread * 0.4, 0.55)
+          - (median < 1.05 || spread < 0.12 ? 1.4 : 0)
+      }
       if let distance = f.observed(0.5, 0.5) {
         s.subject = s.position + s.direction * min(2.8, distance)
       }
     }
     return s
   }
-  func compare(_ cells: [Cell: Bucket], feature: String, shot: Shot) {
-    var pairs = [(Float, Visit)]()
+  func compare(
+    _ cells: [Cell: Bucket], feature: String, shot: Shot, floorZ: Float = 0, wall: Part? = nil
+  ) {
+    var pairs = [(Float, Visit, Cell)]()
     for (cell, v) in cells where v.tight {
       if let old = visits[feature]?[cell] {
-        if shot.time - old.time > 20 { pairs.append((v.mean - old.height, old)) }
+        if shot.time - old.time > 20 { pairs.append((v.mean - old.height, old, cell)) }
       } else {
         visits[feature, default: [:]][cell] = Visit(
           time: shot.time, id: shot.id, height: v.mean, center: shot.position)
@@ -262,10 +283,22 @@ final class SurveyEngine: @unchecked Sendable {
     }
     guard pairs.count >= 8 else { return }
     pairs.sort { $0.0 < $1.0 }
-    let (shift, match) = pairs[pairs.count / 2]
+    let shift = pairs[pairs.count / 2].0
+    let cohort = pairs.filter { abs($0.0 - shift) < 0.025 }
+    let cx = cohort.reduce(0) { $0 + $1.2.x } / cohort.count
+    let cy = cohort.reduce(0) { $0 + $1.2.y } / cohort.count
+    func radius(_ c: Cell) -> Int { abs(c.x - cx) + abs(c.y - cy) }
+    let (_, match, cell) = cohort.min { radius($0.2) < radius($1.2) }!
+    let u = Float(cell.x) + 0.5
+    let v = Float(cell.y) + 0.5
+    var location = P(u * 0.2, v * 0.2, floorZ)
+    if let wall {
+      location = wall.start + wall.axis * (u * 0.32)
+      location.z = floorZ + v * 0.32
+    }
     guard pairs[3 * pairs.count / 4].0 - pairs[pairs.count / 4].0 < 0.065 else { return }
     let item = RepeatCheck(
-      reference: match.id, revisit: shot.id, feature: feature, center: shot.position, delta: shift,
+      reference: match.id, revisit: shot.id, feature: feature, center: location, delta: shift,
       cells: pairs.count)
     if let i = drift.firstIndex(where: {
       $0.feature == feature && $0.flagged == item.flagged
@@ -275,7 +308,11 @@ final class SurveyEngine: @unchecked Sendable {
     } else {
       drift.append(item)
     }
-    if item.flagged { lastWarning = shot.time }
+    if item.flagged {
+      lastWarning = shot.time
+      resweep =
+        "\(feature == "floor" ? "Floor" : "Wall") shifted \(Int((abs(shift)*100).rounded())) cm. Slowly rescan this corner."
+    }
   }
   func ceilingNearby(_ pos: P) -> Bool {
     ceilings.values.lazy.filter { AreaFinder.distance($0, pos) < 3 }.prefix(7).count >= 7
@@ -294,6 +331,7 @@ final class SurveyEngine: @unchecked Sendable {
       }
     }
     var a = Analysis()
+    a.layout = LayoutFit.solve(s.rooms)
     a.ceilingMap = engine.ceilings.values.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
     a.drift = engine.drift
     a.quality = s.parts.filter { $0.aperture || $0.kind == "wall" }.map { engine.quality($0) }
@@ -349,11 +387,20 @@ enum PhotoAnalysis {
         skinEdge += 1
       }
     }
-    var score = Float(clipped) / 580 + (skinEdge > 190 ? 0.9 : 0)
-    if let im = Draw.thumbnail(file, size: 340)?.cgImage {
+    let brightness = (0..<(48 * 36)).map { Int(rgb[4 * $0 + 1]) }.sorted()
+    let contrast = brightness[1555] - brightness[172]
+    var score = (contrast < 40 ? Float(1.7) : 0) + Float(clipped) / 410 + (skinEdge > 190 ? 0.9 : 0)
+    if let im = Draw.thumbnail(file, size: 640)?.cgImage {
       let faces = VNDetectFaceRectanglesRequest()
-      try? VNImageRequestHandler(cgImage: im, options: [:]).perform([faces])
-      if !(faces.results ?? []).isEmpty { score += 2 }
+      let people = VNDetectHumanRectanglesRequest()
+      people.upperBodyOnly = true
+      let handler = VNImageRequestHandler(cgImage: im, options: [:])
+      try? handler.perform([faces, people])
+      if !(faces.results ?? []).isEmpty
+        || (people.results ?? []).contains(where: { $0.confidence > 0.55 })
+      {
+        score += 7
+      }
     }
     return score
   }

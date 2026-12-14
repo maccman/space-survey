@@ -39,11 +39,7 @@ final class SpaceTests: XCTestCase {
   func testHandoff() {
     openSample()
     find("Export").tap()
-    find("Compact handoff").tap()
-    _ = find("space_spec.json")
-    _ = find("dollhouse.png")
-    _ = find("Share all 5 files")
-    find("Full archive").tap()
+    XCTAssertFalse(app.buttons["Compact handoff"].exists)
     _ = find("Space-Survey-sample")
   }
 }

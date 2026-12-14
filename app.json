@@ -3,7 +3,7 @@
     "name": "Space Survey",
     "slug": "space-survey",
     "owner": "maccman",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "platforms": [
@@ -13,7 +13,7 @@
     "ios": {
       "bundleIdentifier": "app.reflect.spacesurvey",
       "appleTeamId": "789ULN5MZB",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": false,
       "infoPlist": {
         "NSCameraUsageDescription": "Space Survey records photos, silent video and LiDAR measurements to build a private model of your rooms.",

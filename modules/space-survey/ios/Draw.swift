@@ -26,6 +26,15 @@ enum Ink {
 struct PlanMap {
   let size: CGSize
   let bounds: Bounds
+  var yaw: Float = 0
+  init(_ size: CGSize, _ survey: Survey, margin: CGFloat = 0.08) {
+    let angle = survey.analysis?.layout?.yaw ?? 0
+    let points = survey.fitted.rooms.flatMap { r in
+      r.floors.flatMap { $0 } + r.walls.flatMap { [$0.start, $0.end] }
+    }
+    self.init(size, Bounds(points.map { LayoutFit.rotate($0, -angle) }), margin: margin)
+    yaw = angle
+  }
   let scale: CGFloat
   init(_ size: CGSize, _ bounds: Bounds, margin: CGFloat = 0.13) {
     self.size = size
@@ -35,14 +44,18 @@ struct PlanMap {
         size.width / CGFloat(max(0.5, bounds.size.x)),
         size.height / CGFloat(max(0.5, bounds.size.y))) * (1 - 2 * margin)
   }
-  func pt(_ p: P) -> CGPoint {
-    CGPoint(
+  func pt(_ value: P) -> CGPoint {
+    let p = LayoutFit.rotate(value, -yaw)
+    return CGPoint(
       x: size.width / 2 + CGFloat(p.x - bounds.center.x) * scale,
       y: size.height / 2 - CGFloat(p.y - bounds.center.y) * scale)
   }
   func world(_ point: CGPoint) -> P {
-    bounds.center
-      + P(Float((point.x - size.width / 2) / scale), Float((size.height / 2 - point.y) / scale), 0)
+    LayoutFit.rotate(
+      bounds.center
+        + P(
+          Float((point.x - size.width / 2) / scale), Float((size.height / 2 - point.y) / scale), 0),
+      yaw)
   }
   func nearest(_ point: CGPoint, _ parts: [Part]) -> Part? {
     let target = world(point)
@@ -109,9 +122,10 @@ enum Draw {
     color.setStroke()
     line.stroke()
   }
-  static func plan(_ survey: Survey, photos: Bool = false) -> UIImage {
+  static func plan(_ input: Survey, photos: Bool = false) -> UIImage {
     let size = CGSize(width: 1600, height: 1600)
-    let map = PlanMap(size, survey.bounds)
+    let survey = input.fitted
+    let map = PlanMap(size, input)
     return render(1600, 1600) { c in
       UIColor.white.setFill()
       c.fill(CGRect(origin: .zero, size: size))
@@ -133,7 +147,31 @@ enum Draw {
             stroke: .white, width: 3)
         }
       }
-      var labels: [CGPoint] = []
+      var labels = [CGRect]()
+      func reserve(_ point: CGPoint, _ width: CGFloat, _ height: CGFloat) -> Bool {
+        let rect = CGRect(
+          x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
+        guard CGRect(origin: .zero, size: size).contains(rect),
+          !labels.contains(where: { $0.intersects(rect) })
+        else { return false }
+        labels.append(rect)
+        return true
+      }
+      var names = [(String, CGPoint)]()
+      for area in survey.areas {
+        let center = map.pt(area.center)
+        let title = String(area.name.prefix(18))
+        let width =
+          (title as NSString).size(withAttributes: [.font: UIFont.boldSystemFont(ofSize: 28)]).width
+          + 30
+        for dy: CGFloat in [0, -46, 46, -92, 92] {
+          let at = CGPoint(x: center.x, y: center.y + dy)
+          if reserve(at, width, 44) {
+            names.append((title, at))
+            break
+          }
+        }
+      }
       for r in survey.rooms {
         for p in r.walls {
           line(map.pt(p.start), map.pt(p.end), p.confidence == "low" ? Ink.accent : Ink.navy, 14)
@@ -157,11 +195,11 @@ enum Draw {
           var side = wall.side
           if dot(side, wall.center - r.bounds.center) < 0 { side = -side }
           let point = map.pt(wall.center + side * Float(54 / map.scale))
-          if labels.contains(where: { hypot(point.x - $0.x, point.y - $0.y) < 92 }) { continue }
-          labels.append(point)
+          let horizontal = abs(LayoutFit.rotate(wall.axis, -map.yaw).x) > 0.7
+          if !reserve(point, horizontal ? 172 : 61, horizontal ? 61 : 172) { continue }
           c.saveGState()
           c.translateBy(x: point.x, y: point.y)
-          var angle = -atan2(wall.axis.y, wall.axis.x)
+          var angle = map.yaw - atan2(wall.axis.y, wall.axis.x)
           if angle > .pi / 2 { angle -= .pi }
           if angle < -.pi / 2 { angle += .pi }
           c.rotate(by: CGFloat(angle))
@@ -169,9 +207,9 @@ enum Draw {
           c.restoreGState()
         }
       }
-      for area in survey.areas {
-        let center = map.pt(area.center)
-        text(String(area.name.prefix(18)), center, 28, Ink.navy, bold: true, background: true)
+      for (name, center) in names { text(name, center, 28, Ink.navy, bold: true, background: true) }
+      for link in survey.analysis?.crossings ?? [] where link.confirmed == nil {
+        text("?", map.pt(link.center), 36, Ink.accent, bold: true, background: true)
       }
       if photos {
         for s in survey.curated {
@@ -183,9 +221,12 @@ enum Draw {
       }
     }
   }
-  static func doll(_ s: Survey, angle: Float = -0.56, width: CGFloat = 1400, opaque: Bool = false)
+  static func doll(
+    _ input: Survey, angle: Float = -0.56, width: CGFloat = 1400, opaque: Bool = false
+  )
     -> UIImage
   {
+    let s = input.fitted
     let right = P(cos(angle), sin(angle), 0)
     let front = P(-sin(angle), cos(angle), 0)
     let b = s.bounds
@@ -273,6 +314,17 @@ enum Draw {
           kCGImageSourceThumbnailMaxPixelSize: size,
         ] as CFDictionary)
     else { return nil }
+    // Some camera JPEGs lose the orientation tag. A captured landscape raster
+    // still uses sensor axes. Compact derivatives and transformed thumbnails are upright.
+    if cg.width > cg.height && url.deletingLastPathComponent().lastPathComponent == "photos" {
+      let image = UIImage(cgImage: cg, scale: 1, orientation: .right)
+      let size = CGSize(width: cg.height, height: cg.width)
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        image.draw(in: CGRect(origin: .zero, size: size))
+      }
+    }
     return UIImage(cgImage: cg)
   }
   static func sheet(_ shots: [Shot], base: URL) -> UIImage {

@@ -22,7 +22,14 @@ for i in survey.rooms.indices {
 }
 let start = Date()
 print("sections", survey.rooms.compactMap { $0.sections?.map(\.label) })
-let result = SurveyEngine.analyze(survey, base: source, makeCloud: false)
+var result = SurveyEngine.analyze(survey, base: source, makeCloud: false)
+let frames = RecordedFrame.read(source)
+let crossings = RouteAnalysis.crossings(result, frames: frames)
+result.analysis?.crossings = crossings
+VideoFrames.consolidate(&result, base: source, frames: frames)
+print(
+  "frames", frames.count, "matched", result.shots.filter { $0.videoFrame != nil }.count,
+  "crossings", crossings.map { $0.times }, "walls", result.analysis!.layout!.adjustedWalls)
 for a in result.areas {
   print(
     a.id, a.name, a.members.count, a.ceiling, a.members.first!, a.members.last!,

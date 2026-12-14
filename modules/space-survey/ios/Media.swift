@@ -175,7 +175,11 @@ enum Photography {
     else { throw MediaError("Unable to save photo.") }
     CGImageDestinationAddImage(
       target, cg,
-      [kCGImagePropertyOrientation: 6, kCGImageDestinationLossyCompressionQuality: 0.91]
+      [
+        kCGImagePropertyOrientation: 6, kCGImageDestinationOrientation: 6,
+        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFOrientation: 6],
+        kCGImageDestinationLossyCompressionQuality: 0.91,
+      ]
         as CFDictionary)
     guard CGImageDestinationFinalize(target) else {
       throw MediaError("Could not write photo. Check available storage.")

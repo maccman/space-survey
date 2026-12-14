@@ -73,6 +73,10 @@ enum Recovery {
   static func complete(_ initial: Survey, journal: MeshJournal) -> Survey {
     let dir = Files.dir(initial)
     var result = SurveyEngine.analyze(initial, base: dir)
+    let frames = RecordedFrame.read(dir)
+    let crossings = RouteAnalysis.crossings(result, frames: frames)
+    result.analysis?.crossings = crossings
+    VideoFrames.consolidate(&result, base: dir, frames: frames)
     do {
       let summary = try journal.finish(result)
       result.analysis?.mesh = summary
@@ -84,6 +88,7 @@ enum Recovery {
   }
   static func clearAfterSave(_ survey: Survey) {
     let dir = Files.dir(survey)
+    VideoFrames.retireVerified(survey, base: dir)
     for key in [".journal", ".outline"] {
       try? Files.fm.removeItem(at: dir.appendingPathComponent(key))
     }

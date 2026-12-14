@@ -134,6 +134,8 @@ struct AnchorRecord: Codable {
   var vertices: Int
   var faces: Int
   var revisionCount: Int
+  var vertexOffset: Int?
+  var faceOffset: Int?
 }
 
 // RoomPlan owns the AR session delegate. Sample current anchors on a bounded serial queue.
@@ -211,7 +213,9 @@ final class MeshJournal: @unchecked Sendable {
       (try? Files.fm.contentsOfDirectory(
         at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
     var items = try files.map { try (read($0).0, $0) }
-    items.sort { $0.0.lastUpdate > $1.0.lastUpdate }
+    items.sort {
+      $0.0.lastUpdate == $1.0.lastUpdate ? $0.0.id < $1.0.id : $0.0.lastUpdate > $1.0.lastUpdate
+    }
     var summary = MeshSummary(
       anchors: items.count, revisions: items.reduce(0) { $0 + $1.0.revisionCount }, vertices: 0,
       faces: 0, minimum: .zero, maximum: .zero, missingAreas: [], routeFraction: 0)
@@ -251,38 +255,26 @@ final class MeshJournal: @unchecked Sendable {
       summary.vertices += r.vertices
     }
     var offset: UInt32 = 0
-    var occupied = Set<SIMD3<Int32>>()
-    // Newer triangles take precedence on overlapping, reissued ARKit tiles.
-    for (_, file) in items {
-      let (r, v, f) = try read(file)
+    // One latest revision per anchor. Preserve all triangles, even across tile seams.
+    for k in items.indices {
+      let (r, _, f) = try read(items[k].1)
+      items[k].0.vertexOffset = Int(offset)
+      items[k].0.faceOffset = summary.faces
       var faces = Data()
-      var current = Set<SIMD3<Int32>>()
-      v.withUnsafeBytes { raw in
-        let xyz = raw.bindMemory(to: Float.self)
-        f.withUnsafeBytes { buf in
-          let ids = buf.bindMemory(to: UInt32.self)
-          for i in 0..<r.faces {
-            var center = P.zero
-            var valid = true
-            for j in 0..<3 {
-              let k = Int(ids[3 * i + j])
-              if k >= r.vertices {
-                valid = false
-                break
-              }
-              center += P(xyz[3 * k], xyz[3 * k + 1], xyz[3 * k + 2])
+      try f.withUnsafeBytes { buf in
+        let ids = buf.bindMemory(to: UInt32.self)
+        for i in 0..<r.faces {
+          faces.append(3)
+          for j in 0..<3 {
+            let v = ids[i * 3 + j]
+            guard v < r.vertices else {
+              throw MediaError("Mesh face references an invalid vertex.")
             }
-            guard valid else { continue }
-            let key = SIMD3<Int32>((center / 0.15).rounded(.down))
-            if occupied.contains(key) { continue }
-            current.insert(key)
-            faces.append(3)
-            for j in 0..<3 { faces.store(offset + ids[i * 3 + j]) }
-            summary.faces += 1
+            faces.store(offset + v)
           }
+          summary.faces += 1
         }
       }
-      occupied.formUnion(current)
       offset += UInt32(r.vertices)
       try out.write(contentsOf: faces)
     }

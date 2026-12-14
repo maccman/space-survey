@@ -9,10 +9,38 @@ struct Review: View {
   @State private var part: Part?
   @State private var shot: Shot?
   @State private var exporting = false
+  @State private var shared: ShareGroup?
+  @State private var temp: URL?
+  @State private var exportError: String?
+  @State private var estimate: Int64 = 0
+  private func startFullExport() {
+    guard !processing, shared == nil else { return }
+    processing = true
+    let s = survey
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "survey-export-" + UUID().uuidString)
+    temp = root
+    Task {
+      defer { processing = false }
+      do {
+        let urls = try await Task.detached(priority: .userInitiated) {
+          try Export.prepare(s, full: true, root: root)
+        }.value
+        shared = ShareGroup(urls: urls)
+      } catch {
+        discardExport()
+        exportError = error.localizedDescription
+      }
+    }
+  }
+  private func discardExport() {
+    if let temp { try? Files.fm.removeItem(at: temp) }
+    temp = nil
+  }
   @State private var renaming = false
   @State private var name = ""
   @State private var plan: UIImage?
-  @State private var showMarkers = true
+  @State private var showMarkers = false
   @State private var playing = false
   @State private var editingAreas = false
   @State private var filter: String?
@@ -25,7 +53,7 @@ struct Review: View {
         Text(survey.name).font(.title.bold()).tracking(-0.8).lineLimit(2)
         Text(
           summary(survey) + "  ·  "
-            + (survey.sample ? "Sample space" : "\(survey.shots.count) photos")
+            + (survey.sample ? "Sample space" : "\(survey.shots.count) views")
         ).font(.subheadline).foregroundStyle(Color.hint)
       }.frame(maxWidth: .infinity, alignment: .leading)
       Picker("View", selection: $tab) {
@@ -84,45 +112,27 @@ struct Review: View {
       } else {
         if tab == 0 {
           ZStack {
-            Dollhouse(survey: survey) { part = $0 }
+            Dollhouse(survey: survey) { part = $0 }.id(survey.analysis?.crossings)
           }.frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(
             RoundedRectangle(cornerRadius: 18))
           Text("Drag to orbit  ·  Pinch to zoom  ·  Double-tap to reset").font(.caption)
             .foregroundStyle(Color.hint)
         } else {
-          GeometryReader { proxy in
-            let edge = min(proxy.size.width, proxy.size.height)
-            let map = PlanMap(CGSize(width: edge, height: edge), survey.bounds)
-            ZStack(alignment: .topLeading) {
-              if let plan {
-                Image(uiImage: plan).resizable().frame(width: edge, height: edge)
-                  .onTapGesture { p in part = map.nearest(p, survey.parts) }
-              }
-              if showMarkers {
-                ForEach(survey.areas.isEmpty ? survey.shots : survey.curated) { s in
-                  Button {
-                    shot = s
-                  } label: {
-                    Image(systemName: "camera.circle.fill").symbolRenderingMode(.palette)
-                      .foregroundStyle(.white, Color.ink).font(.system(size: 21)).frame(
-                        width: 28, height: 28)
-                  }
-                  .accessibilityLabel("View photo " + s.id).position(map.pt(s.position))
-                }
-              }
-            }.frame(width: edge, height: edge).clipShape(RoundedRectangle(cornerRadius: 20)).frame(
-              maxWidth: .infinity, maxHeight: .infinity)
-          }
+          ZoomPlan(survey: survey, plan: plan, markers: showMarkers, part: $part, shot: $shot)
           HStack {
-            Text(survey.shots.isEmpty ? "Tap a wall or opening" : "Tap a wall, opening or camera")
-              .font(.caption).foregroundStyle(Color.hint)
+            Text(
+              showMarkers ? "Tap a camera to see a view" : "Pinch to zoom · Tap a wall or opening"
+            )
+            .font(.caption).foregroundStyle(Color.hint)
             Spacer()
-            if !survey.shots.isEmpty { Toggle("Photos", isOn: $showMarkers).labelsHidden() }
+            if !survey.shots.isEmpty {
+              Toggle("Cameras", isOn: $showMarkers).font(.caption).fixedSize()
+            }
           }
         }
         if !survey.sample && (!survey.warnings.isEmpty || survey.analysis != nil) {
           NavigationLink {
-            ScanNotes(survey: survey)
+            ScanNotes(survey: survey, save: rename)
           } label: {
             HStack {
               Label(
@@ -157,16 +167,33 @@ struct Review: View {
           }
         }
       }
-      Button {
-        exporting = true
-      } label: {
-        ActionLabel(title: "Export", icon: "square.and.arrow.up")
-      }.disabled(processing)
-    }.navigationBarBackButtonHidden(processing).padding(.horizontal, 18).padding(.bottom, 10)
+      VStack(spacing: 6) {
+        Button(action: startFullExport) {
+          if processing && temp != nil {
+            HStack {
+              ProgressView()
+              Text("Preparing full archive…")
+            }.frame(height: 54)
+          } else {
+            ActionLabel(title: "Export", icon: "square.and.arrow.up")
+          }
+        }
+        if !survey.sample {
+          Text(
+            "Full ZIP"
+              + (estimate > 0
+                ? " · ~" + ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file)
+                : "") + " · Includes private media"
+          ).font(.caption2).foregroundStyle(Color.hint)
+        }
+      }
+    }.disabled(processing).navigationBarBackButtonHidden(processing).padding(.horizontal, 18)
+      .padding(.bottom, 10)
       .background(Color.paper.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if !survey.sample && !processing {
           Menu {
+            Button("Other sharing options", systemImage: "square.and.arrow.up") { exporting = true }
             Button("Rename", systemImage: "pencil") {
               name = survey.name
               renaming = true
@@ -177,12 +204,16 @@ struct Review: View {
           }
         }
       }
-      .task(id: survey.areas) {
+      .task(id: survey.id) {
+        let s = survey
+        estimate = await Task.detached { Export.estimate(s) }.value
+      }
+      .task(id: survey.analysis) {
         let s = survey
         plan = await Task.detached { Draw.plan(s) }.value
         #if targetEnvironment(simulator)
           if ProcessInfo.processInfo.arguments.contains("-plan") { tab = 1 }
-          if ProcessInfo.processInfo.arguments.contains("-export") { exporting = true }
+          if ProcessInfo.processInfo.arguments.contains("-export") { startFullExport() }
         #endif
       }
       .sheet(item: $part) { p in PartSheet(p: p, s: survey) }
@@ -192,6 +223,15 @@ struct Review: View {
           filter = nil
           rename(edited)
         }
+      }
+      .sheet(item: $shared, onDismiss: discardExport) { ShareFiles(urls: $0.urls) }
+      .alert(
+        "Export failed",
+        isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })
+      ) {
+        Button("OK") { exportError = nil }
+      } message: {
+        Text(exportError ?? "")
       }
       .sheet(isPresented: $exporting) { ExportPanel(survey: survey) }
       .sheet(
@@ -287,7 +327,7 @@ struct PartSheet: View {
             if let plan {
               GeometryReader { g in
                 let size = min(g.size.width, g.size.height)
-                let map = PlanMap(CGSize(width: size, height: size), s.bounds)
+                let map = PlanMap(CGSize(width: size, height: size), s)
                 ZStack(alignment: .topLeading) {
                   Image(uiImage: plan).resizable().frame(width: size, height: size)
                   Circle().stroke(Color.coral, lineWidth: 3).frame(width: 23, height: 23).position(
@@ -302,10 +342,21 @@ struct PartSheet: View {
           }.task { plan = await Task.detached { Draw.plan(s) }.value }
         }
         Section("Dimensions") {
-          LabeledContent("Width", value: metres(p.width))
+          if let raw = s.parts.first(where: { $0.id == p.id }),
+            let fit = s.analysis?.layout?.rooms.flatMap(\.parts).first(where: { $0.id == p.id }),
+            p.kind == "wall"
+          {
+            LabeledContent("Measured width", value: metres(raw.width))
+            LabeledContent("Squared preview", value: metres(fit.width))
+          } else {
+            LabeledContent("Width", value: metres(p.width))
+          }
           LabeledContent("Height", value: metres(p.height))
           if p.depth > 0 { LabeledContent("Depth", value: metres(p.depth)) }
-          LabeledContent("Source", value: s.sample ? "Sample" : "RoomPlan estimate")
+          LabeledContent(
+            "Source",
+            value: s.sample
+              ? "Sample" : p.confidence == "inferred" ? "Approximate passage" : "RoomPlan estimate")
           if !s.sample { LabeledContent("Detection confidence", value: p.confidence.capitalized) }
         }
         if !s.sample {
@@ -353,8 +404,7 @@ struct PhotoTile: View {
       }
       Text(shot.id).font(.caption.monospaced())
     }.task(id: shot.id) {
-      let file = Files.dir(s).appendingPathComponent(shot.file)
-      thumb = await Task.detached { Draw.thumbnail(file, size: 380) }.value
+      thumb = await Task.detached { VideoFrames.image(shot, at: Files.dir(s), size: 380) }.value
     }
   }
 }
@@ -362,11 +412,12 @@ struct PhotoPage: View {
   let s: Survey
   let shot: Shot
   var feature: String?
+  @State private var loaded: UIImage?
+  @State private var complete = false
   var body: some View {
     NavigationStack {
       VStack {
-        if let image = UIImage(contentsOfFile: Files.dir(s).appendingPathComponent(shot.file).path)
-        {
+        if let image = loaded {
           Image(uiImage: image).resizable().scaledToFit().overlay {
             if let crop = shot.evidence?.first(where: { $0.part == feature })?.crop, crop.count == 4
             {
@@ -380,11 +431,16 @@ struct PhotoPage: View {
             }
           }
         } else {
-          Text("Photo unavailable")
+          if complete { Text("Photo unavailable") } else { ProgressView() }
         }
         Text("\(shot.room)  ·  \(shot.pixels[0]) × \(shot.pixels[1])  ·  \(Int(shot.time))s").font(
           .subheadline.monospacedDigit())
       }.navigationTitle(shot.id).navigationBarTitleDisplayMode(.inline)
+        .task(id: shot.id) {
+          loaded = await Task.detached { VideoFrames.image(shot, at: Files.dir(s), size: 4096) }
+            .value
+          complete = true
+        }
     }
   }
 }
@@ -454,7 +510,7 @@ struct ExportPanel: View {
           }
         } footer: {
           Text(
-            "Originals included. This ZIP contains all photos and video, depth, camera poses and room geometry. Private copy masks do not apply."
+            "Includes the walkthrough, high-resolution photos, unmatched views, depth, camera poses and room geometry. Private copy masks do not apply."
           )
         }
         if !survey.sample {
@@ -549,6 +605,89 @@ struct ExportPanel: View {
         }.value
         if full { share = ShareGroup(urls: urls) } else { files = urls }
       } catch { self.error = error.localizedDescription }
+    }
+  }
+}
+private struct ZoomPlan: View {
+  let survey: Survey
+  let plan: UIImage?
+  let markers: Bool
+  @Binding var part: Part?
+  @Binding var shot: Shot?
+  @State private var zoom: CGFloat = 1
+  @State private var initial: CGFloat = 1
+  @State private var offset: CGSize = .zero
+  @State private var start: CGSize = .zero
+  func clamp(_ d: CGSize, _ edge: CGFloat) -> CGSize {
+    let limit = (zoom - 1) * edge / 2
+    return CGSize(
+      width: max(-limit, min(limit, d.width)), height: max(-limit, min(limit, d.height)))
+  }
+  func views(_ map: PlanMap) -> [Shot] {
+    var chosen = [Shot]()
+    for v in (survey.areas.isEmpty ? survey.shots : survey.curated) {
+      let a = map.pt(v.position)
+      if !chosen.contains(where: {
+        let b = map.pt($0.position)
+        return hypot(a.x - b.x, a.y - b.y) < 28
+      }) {
+        chosen.append(v)
+      }
+    }
+    return chosen
+  }
+  var body: some View {
+    GeometryReader { g in
+      let edge = min(g.size.width, g.size.height)
+      let size = edge * zoom
+      let map = PlanMap(CGSize(width: size, height: size), survey)
+      ZStack(alignment: .topLeading) {
+        if let plan {
+          Image(uiImage: plan).resizable().frame(width: size, height: size)
+            .onTapGesture(count: 2) {
+              zoom = 1
+              initial = 1
+              offset = .zero
+              start = .zero
+            }
+            .onTapGesture { pt in part = map.nearest(pt, survey.fitted.parts) }
+        }
+        if markers {
+          ForEach(views(map)) { v in
+            Button {
+              shot = v
+            } label: {
+              Image(systemName: "camera.circle.fill").symbolRenderingMode(.palette).foregroundStyle(
+                .white, Color.ink
+              ).font(.system(size: 23)).frame(width: 28, height: 28)
+            }.accessibilityLabel("View photo " + v.id).position(map.pt(v.position))
+          }
+        }
+      }.frame(width: size, height: size).offset(offset).frame(width: edge, height: edge)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .simultaneousGesture(
+          MagnifyGesture().onChanged { value in
+            zoom = min(6, max(1, initial * value.magnification))
+            let factor = zoom / initial
+            let x = (value.startAnchor.x - 0.5) * edge
+            let y = (value.startAnchor.y - 0.5) * edge
+            offset = clamp(
+              CGSize(
+                width: x + (start.width - x) * factor, height: y + (start.height - y) * factor),
+              edge)
+          }.onEnded { _ in
+            initial = zoom
+            start = offset
+          }
+        )
+        .simultaneousGesture(
+          DragGesture().onChanged { v in
+            offset = clamp(
+              CGSize(
+                width: start.width + v.translation.width,
+                height: start.height + v.translation.height), edge)
+          }.onEnded { _ in start = offset }
+        ).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 }

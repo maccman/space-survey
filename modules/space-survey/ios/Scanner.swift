@@ -25,6 +25,7 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
   @Published var hasCeiling = false
   @Published var denied = false
   @Published var locationLabel = "Continuous"
+  @Published var resweep = ""
   @Published var driftUntil = -1
   @Published var finishing = "Saving your space…"
   private lazy var journal = MeshJournal(dir)
@@ -62,7 +63,7 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
     if !tracking { return "Slow down and revisit a familiar corner" }
     if stage == .between { return "Walk through the doorway, then start the next room" }
     if let warning { return warning }
-    if elapsed < driftUntil { return "Views disagree here. Sweep the same corner and floor again." }
+    if elapsed < driftUntil { return resweep }
     if !note.isEmpty { return note }
     if let live, live.walls.count >= 3 {
       if !hasCeiling && elapsed % 12 < 5 { return "Tilt up slowly to include the ceiling here" }
@@ -278,14 +279,18 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
               ($0.aperture || $0.kind == "wall") && checks.quality($0).sufficient
             }
             return (
-              shot, Set(seen.map(\.id)), checks.ceilingNearby(shot.position), checks.lastWarning
+              shot, Set(seen.map(\.id)), checks.ceilingNearby(shot.position), checks.lastWarning,
+              checks.resweep
             )
           }
         }.value
         survey.shots.append(result.0)
         coverage = result.1
         hasCeiling = result.2
-        if result.0.time - result.3 < 2 { driftUntil = elapsed + 6 }
+        if result.0.time - result.3 < 2 {
+          driftUntil = elapsed + 6
+          resweep = result.4
+        }
         if let nearest = model?.sections?.min(by: {
           AreaFinder.distance($0.center, camera) < AreaFinder.distance($1.center, camera)
         }), AreaFinder.distance(nearest.center, camera) < 3.2 {

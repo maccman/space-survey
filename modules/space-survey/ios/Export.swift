@@ -8,6 +8,10 @@ enum Export {
     Treat the measured shell as the starting point. Keep inferred details separate.
     Use analysis.areas to group the views. They are suggested or edited uses of space.
     Preserve room geometry once. Treat view transitions without openings as hypotheses.
+    Use analysis.layout.rooms for the squared layout. Keep the raw rooms for comparison.
+    Treat analysis.crossings as possible passages. A confirmation verifies a connection only.
+    For videoFrame views, extract the exact movie frame using presentationTime. Keep its depth pairing.
+    When merging tiles, use the vertex and face ranges in mesh_anchors.json. Mesh positions are already in survey space.
     Check analysis.drift before registering repeated views. No pose corrections were applied.
     Prefer the depth-cloud.ply and original maps where mesh.ply is partial. Keep unknown areas open.
     Match views to the camera poses and use photos for materials, color, furniture,
@@ -48,7 +52,10 @@ enum Export {
         "Surface samples use calibrated depth and wall cutouts. Evidence crops use upright normalized x,y,width,height. Glass and occlusion can cause mismatches. Confirm visually."
     }
     struct Spec: Encodable {
-      var schema_version = "1.1"
+      var schema_version = "1.2"
+      var media_lookup =
+        "A videoFrame references the exact decoded movie presentationTime in seconds and zero-based logIndex in video_frames.jsonl. Decode in sensor orientation. Otherwise file is a JPEG. Use analysis.layout for aligned architecture and rooms for raw dimensions."
+      var selected_views: [String]
       let analysis: Analysis?
       let reviewed_copy: Bool
       let photo_count: Int
@@ -67,18 +74,32 @@ enum Export {
     }
     let source = s.sample ? "Synthetic demonstration" : "Apple RoomPlan (LiDAR and camera)"
     var analysis = s.analysis
+    if analysis?.layout != nil { analysis?.layout?.rooms = s.fitted.rooms }
     if !full || reviewed, var a = analysis {
       let ids = Set(shots.map(\.id))
       for k in a.areas.indices { a.areas[k].members.removeAll { !ids.contains($0) } }
       for k in a.passages.indices { a.passages[k].photos.removeAll { !ids.contains($0) } }
+      if var links = a.crossings {
+        for k in links.indices { links[k].photos.removeAll { !ids.contains($0) } }
+        a.crossings = links
+      }
       analysis = a
     }
     return try Files.json(
       Spec(
+        selected_views: s.curated.map(\.id).filter(Set(shots.map(\.id)).contains),
         analysis: analysis, reviewed_copy: reviewed, photo_count: shots.count,
         file_count: media.count + 1,
         project: s.name, date: s.date, measurements: Measurement(source: source), area_m2: s.area,
         rooms: s.rooms, photos: shots, warnings: s.warnings, files: media.sorted(), archive: full))
+  }
+
+  static func estimate(_ s: Survey) -> Int64 {
+    guard !s.sample, let files = try? Archive.contents(Files.dir(s)) else { return 0 }
+    let bytes = files.reduce(Int64(0)) { sum, pair in
+      sum + Int64((try? pair.1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+    return bytes + 2_000_000
   }
 
   static func prepare(
@@ -90,6 +111,14 @@ enum Export {
       s.name = "Reviewed space"
     }
     let original = Files.dir(s)
+    if full && approval == nil && !s.sample && Files.available(original) < estimate(s) + 32_000_000
+    {
+      throw MediaError(
+        "Free up storage for a copy of the survey or choose a compact export from the menu.")
+    }
+    if full && approval == nil && !s.sample && !s.shots.contains(where: { $0.videoFrame != nil }) {
+      VideoFrames.consolidate(&s, base: original, frames: RecordedFrame.read(original))
+    }
     let out = root.appendingPathComponent("attachments")
     try Files.fm.createDirectory(at: out, withIntermediateDirectories: true)
     var attachments = [URL]()
@@ -101,15 +130,16 @@ enum Export {
     }
     let header = s.sample ? "SAMPLE ONLY. Synthetic rooms.\n\n" : ""
     try write("reconstruct.txt", Data((header + instructions).utf8))
-    try write("plan.png", Draw.plan(s, photos: true).pngData())
+    try write("plan.png", Draw.plan(s).pngData())
     try write("dollhouse.png", Draw.doll(s, opaque: true).pngData())
     try write("reverse.png", Draw.doll(s, angle: 2.58, opaque: true).pngData())
     let curated = s.curated
     var small = [Shot]()
     for var shot in curated {
       try autoreleasepool {
-        guard let image = Draw.thumbnail(original.appendingPathComponent(shot.file), size: 1536)
+        guard let image = VideoFrames.image(shot, at: original, size: 1536)
         else { throw MediaError("Missing photo " + shot.id) }
+        shot.videoFrame = nil
         shot.file = shot.id + ".jpg"
         let rendered = try approval?.render(image, id: shot.id) ?? image
         try write(shot.file, rendered.jpegData(compressionQuality: 0.86))
@@ -128,6 +158,15 @@ enum Export {
       try autoreleasepool {
         try write(
           "contact-\(i/9+1).jpg", Draw.sheet(shots, base: out).jpegData(compressionQuality: 0.86))
+      }
+    }
+    // The ZIP uses the movie or a single full-resolution original for each view.
+    if full && approval == nil {
+      attachments.removeAll { $0.lastPathComponent.hasPrefix("P") && $0.pathExtension == "jpg" }
+      if s.shots.contains(where: { $0.videoFrame != nil })
+        && !Files.fm.fileExists(atPath: original.appendingPathComponent("video_frames.jsonl").path)
+      {
+        throw MediaError("Missing walkthrough timing data.")
       }
     }
     var media = [(String, URL)]()

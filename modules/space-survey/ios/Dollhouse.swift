@@ -6,7 +6,7 @@ import simd
 struct Dollhouse: UIViewRepresentable {
   let survey: Survey
   let inspect: (Part) -> Void
-  func makeUIView(context: Context) -> ModelView { ModelView(survey, inspect) }
+  func makeUIView(context: Context) -> ModelView { ModelView(survey.fitted, inspect) }
   func updateUIView(_ view: ModelView, context: Context) {}
 }
 

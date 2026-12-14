@@ -268,7 +268,10 @@ struct MaskPhoto: View {
         .toolbar { Button("Cancel") { dismiss() } }
         .onAppear {
           rects = approval.masks[shot.id] ?? []
-          image = Draw.thumbnail(Files.dir(survey).appendingPathComponent(shot.file), size: 1536)
+        }
+        .task(id: shot.id) {
+          image = await Task.detached { VideoFrames.image(shot, at: Files.dir(survey), size: 1536) }
+            .value
         }
     }
   }

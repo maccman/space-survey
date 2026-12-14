@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'SpaceSurveyNative'
-  s.version = '1.1.0'
+  s.version = '1.2.0'
   s.summary = 'On-device LiDAR survey and export'
   s.description = s.summary
   s.license = { :type => 'Proprietary' }

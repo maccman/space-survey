@@ -38,6 +38,8 @@ struct Analysis: Codable, Hashable {
   var ceilingMap = [P]()
   var quality = [SurfaceQuality]()
   var trackingGaps = 0
+  var layout: LayoutFit?
+  var crossings: [RouteCrossing]?
 }
 extension Room {
   func barrier(_ p: P, _ q: P, skipping: String? = nil) -> Part? {
@@ -187,12 +189,29 @@ enum AreaFinder {
             && local.contains(where: { $0.kind == "chair" })
             && !local.contains(where: { $0.kind == "sofa" && $0.width > 1.6 })
           {
-            candidates[k].name = "Workspace"
+            let seating =
+              room?.parts.contains(where: {
+                $0.kind == "sofa" && $0.width > 1.5 && cost(center, $0.center) < 4.3
+              }) ?? false
+            candidates[k].name = seating ? "Seating" : "Workspace"
           } else if local.filter({ $0.kind == "storage" }).count >= 2
             && !local.contains(where: { $0.kind == "sofa" || $0.kind == "stove" })
           {
             candidates[k].name = "Storage"
           }
+        }
+      }
+      // A single large bathroom can have separate view clusters at the basin and shower.
+      for i in candidates.indices where assignment.contains(i) && candidates[i].name == "Bathroom" {
+        for k in candidates.indices
+        where k > i && assignment.contains(k) && candidates[k].name == "Bathroom" {
+          let p = candidates[i].center
+          let q = candidates[k].center
+          guard distance(p, q) < 3.95, room?.barrier(p, q) == nil,
+            room.map({ crossing(p, q, room: $0) == nil }) ?? true
+          else { continue }
+          for j in assignment.indices where assignment[j] == k { assignment[j] = i }
+          candidates[i].center = (p + q) / 2
         }
       }
       for (j, k) in indices.enumerated() { candidates[assignment[j]].members.append(s.shots[k].id) }
@@ -271,7 +290,8 @@ enum AreaFinder {
     let budget = max(ids.count, min(36, max(6, 3 * ids.count)))
     var results = [Shot]()
     var used = Set<String>()
-    let portals = Set(s.analysis?.passages.filter { $0.opening != nil }.flatMap(\.photos) ?? [])
+
+    let transitions = Set(s.analysis?.passages.filter { $0.opening != nil }.flatMap(\.photos) ?? [])
     func score(_ v: Shot, _ prior: [Shot]) -> Float {
       let gain = Set(v.surfaces).subtracting(used).count
       let coverage: Float = Float(min(6, gain)) * 0.29
@@ -284,8 +304,9 @@ enum AreaFinder {
       let repeatView = prior.contains {
         dot($0.direction, v.direction) > 0.89 && distance($0.position, v.position) < 1.6
       }
-      let diversity: Float = repeatView ? -2 : (prior.isEmpty || !portals.contains(v.id) ? 0 : 0.88)
-      return coverage + quality + context + diversity - inside
+      let diversity: Float = repeatView ? -4 : 0
+      return coverage + quality + context + diversity - inside + (v.contextScore ?? 0)
+        - (transitions.contains(v.id) ? 2.8 : 0)
     }
     for round in 0..<6 {
       for key in ids where results.count < budget {
@@ -295,12 +316,6 @@ enum AreaFinder {
         guard let best = ranked.max(by: { $0.1 < $1.1 }), round == 0 || best.1 > 0 else { continue }
         results.append(best.0)
         used.formUnion(best.0.surfaces)
-      }
-    }
-    for link in s.analysis?.passages ?? [] where link.opening != nil {
-      let pair = link.photos.prefix(2).compactMap { key in s.shots.first { $0.id == key } }
-      if pair.count == 2 && results.count + 2 <= max(budget + 4, ids.count) {
-        for v in pair where !results.contains(where: { $0.id == v.id }) { results.append(v) }
       }
     }
     return results.sorted { $0.time < $1.time }
