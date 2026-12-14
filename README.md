@@ -1,0 +1,53 @@
+# Space Survey
+
+Record connected rooms on a LiDAR iPhone, inspect a measured cutaway and export a survey for a 3D reconstruction agent. The app runs locally on iOS 26 or later.
+
+[Install the internal build in Safari](https://expo.dev/accounts/maccman/projects/space-survey/builds/cb7601d7-afa0-41e1-ad32-b40ac84bf80b) on a registered iPhone. Choose **Install** and open **Space Survey** from the Home Screen. The build contains the JavaScript bundle and all native code. No Expo Go, Metro, account setup or AI key is needed to use it.
+
+<p>
+<img src="docs/library.png" width="29%" alt="First launch and the sample space">
+<img src="docs/dollhouse.png" width="29%" alt="Orbitable sample dollhouse">
+<img src="docs/plan.png" width="29%" alt="Dimensioned plan of two connected rooms">
+</p>
+
+## First walkthrough
+
+1. Open **Explore** to try the sample. Its 48 m² plan is synthetic. It contains no camera footage.
+2. For a real scan, turn on the lights, open connecting doors and free storage for the survey and a ZIP copy. The video target alone is roughly 53 MB per minute. Photographs, depth and mesh add to this.
+3. Choose **Start Scan** and allow camera access. Hold the phone upright. Move slowly around the room, looking across walls from more than one angle. Include each doorway and tilt up toward the ceiling. Revisit orange lines on the map while the room is active.
+4. Tap **Next Room** before leaving the room. Keep the phone facing recognizable features as you pass through the doorway. Choose **Start Next Room** inside the adjoining space. Tracking and silent video continue during the transition. Keep the app open and stay on one floor.
+5. Tap **Finish**. Drag the dollhouse to orbit, pinch to zoom or double-tap to reset. Inspect widths and heights on the plan, select camera points to see the evidence, and review scan notes. The room cards provide a feature list when markers overlap.
+6. Choose **Export**. For chat, start with the compact files described below. Use **Full archive** and Save to Files or AirDrop for a desktop agent.
+
+Measurements are automatic estimates. Scan notes and photo matches are aids to review. Glass, mirrors, hidden corners, tall ceilings and drift can affect the result. Verify fit-critical dimensions independently. The preview shows the detected shell and object envelopes. Photorealistic reconstruction happens in the downstream tool.
+
+## What to give the model
+
+**Compact handoff** produces shareable attachments. Start with `reconstruct.txt`, `space_spec.json`, `plan.png`, the two cutaways and the contact sheets. Add the selected JPEGs for detail. Up to six images per completed room are ranked by new visible features and sharpness. Tap a file to share it alone or share the set.
+
+**Full archive** includes these views, a complete photo index, and the available originals. It may contain sensitive details. Review before sharing. Use the [data guide](docs/format.md) for camera transforms and media conventions. The archive contains data only.
+
+Surveys are saved under Application Support, excluded from device backup. The app requests the camera only. It has no upload service, analytics account, microphone recording or automatic Photos export. The three-dot menu renames or deletes a space. Removing the app deletes the local collection. Keep a full export somewhere safe first. After interruption, review the saved rooms and media. An incomplete room may need a new scan.
+
+## Development
+
+Use Node with npm, CocoaPods and Xcode 26.6 or compatible. The minimal Expo SDK 57 app mounts a local native view. SwiftUI owns the library, capture, review and export. RoomPlan and ARKit share the world tracking session. RealityKit draws the cutaway. AVFoundation writes HEVC and the app streams large ZIP files from disk.
+
+```sh
+npm ci
+npx expo-doctor
+npx expo prebuild --platform ios
+npx expo run:ios --configuration Release
+```
+
+The generated root iOS project is ignored. Edit the Swift sources in `modules/space-survey/ios`. Reinstall pods after adding a Swift file. Use a booted iPhone simulator with the release build installed to run the following tests. The UI runner uses the Ruby xcodeproj gem.
+
+```sh
+export SIMULATOR_UDID="$(xcrun simctl list devices booted -j | python3 -c 'import sys,json; print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["name"].startswith(("iPhone","Space Survey QA"))))')"
+npm test
+ruby scripts/ui.rb
+```
+
+For another internal release, increment the local build number, check the registered devices and use `npx eas-cli@latest build --platform ios --profile preview` from the linked project. Preserve the existing distribution certificate. Validate the downloaded IPA using `python3 scripts/verify-ipa.py path/to/build.ipa` with a compatible authenticated EAS CLI on PATH.
+
+See [release checks](docs/verification.md) for simulator coverage and the remaining hardware checks.

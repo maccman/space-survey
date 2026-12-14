@@ -1,0 +1,14 @@
+{
+  "bundle": "app.reflect.spacesurvey",
+  "version": "1.0.0",
+  "build": "1",
+  "minimumOS": "26.0",
+  "profileExpiry": "2027-08-01T15:01:12Z",
+  "enabledIPhonesMatched": 2,
+  "verifiedSignature": true,
+  "offlineBundle": true,
+  "usageDescriptions": [
+    "NSCameraUsageDescription"
+  ],
+  "ipaSHA256": "79d4e5c89d18f47b501b26d856347873da4cd5e34c56da91f8354ba40f58010e"
+}
