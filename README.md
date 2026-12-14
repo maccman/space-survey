@@ -2,7 +2,7 @@
 
 Survey a whole floor in one walk on a LiDAR iPhone, inspect a measured cutaway and export a survey for a 3D reconstruction agent. The app runs locally on iOS 26 or later.
 
-[Install the internal build in Safari](https://expo.dev/accounts/maccman/projects/space-survey/builds/cb7601d7-afa0-41e1-ad32-b40ac84bf80b) on a registered iPhone. Choose **Install** and open **Space Survey** from the Home Screen. The build contains the JavaScript bundle and all native code. No Expo Go, Metro, account setup or AI key is needed to use it.
+[Install Space Survey 1.1.0 (2) in Safari](https://expo.dev/accounts/maccman/projects/space-survey/builds/2cf85f70-a563-4fd8-ba8c-4a4de5812779) on a registered iPhone. Choose **Install** and open **Space Survey** from the Home Screen. The build contains the JavaScript bundle and all native code. No Expo Go, Metro, account setup or AI key is needed to use it.
 
 <p>
 <img src="docs/library.png" width="29%" alt="First launch and the sample space">

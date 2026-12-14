@@ -1,5 +1,15 @@
 # Release checks
 
+## Version 1.1.0 (2)
+
+The [signed internal build](https://expo.dev/accounts/maccman/projects/space-survey/builds/2cf85f70-a563-4fd8-ba8c-4a4de5812779) uses commit `ae1d107`. Expo completed it on December 14, 2026 and lists the download expiry as December 28, 2026 at 10:31 Pacific time. The embedded profile expires August 1, 2027.
+
+- [IPA verification](ipa-verification-1.1.json) passed strict signature verification and matched both enabled iPhones, the team, bundle identifier and version. The app contains the ARM64 executable, offline JS bundle and native framework references. The install QR decodes to the build page.
+- The Swift sources passed the device SDK type check and the simulator Release build. The simulator suite passed 34 checks, including repeat visits, area edits, mesh checkpoint replacement, recovery after interrupted writes, depth reconstruction, JPEG masking, video interval approval, HEVC timing and ZIP integrity.
+- On iOS 26.5 the three standard UI tests passed. Local fixture checks also exercised area rename and filtering, repeat-visit notes, photo approval and opening the reviewed ZIP in the share sheet. The sharing check passed after selecting a visible suggested photo instead of assuming a specific image appeared first. The fixture is private and is excluded from the repository.
+- A complete one-floor recording was replayed locally. The analysis assigned each image to an area, detected a doorway crossing in both directions, flagged a return-pass floor discrepancy and produced a colored point cloud with incomplete mesh coverage. The full export passed inventory and checksum checks. An empty approval list produced a reviewed ZIP without source photographs, video, contact sheets, depth, mesh or point cloud.
+- Area boundaries are suggestions. Warnings about tracking drift leave the recorded camera poses unchanged. This release has no migration step for older surveys. Keep original exports and use a new walk to test capture.
+
 ## Version 1.0.0 (1)
 
 The application source for this build is commit `a885c4b`. The simulator used Xcode 26.6 and an iPhone 17 Pro running iOS 26.5. Screenshots in the README show the built-in example.
@@ -17,8 +27,8 @@ The application source for this build is commit `a885c4b`. The simulator used Xc
 This Mac had no attached iPhone during validation. Synthetic frames and simulated geometry do not test RoomPlan recognition, LiDAR accuracy, tracking drift or hardware heat.
 
 1. Install in Safari on one registered LiDAR phone. Launch with the network off. Start a scan, accept camera access and check that the live view, photo count and miniature plan update.
-2. Scan two adjacent rooms twice. Cross the same doorway in opposite directions. Compare wall lengths, the opening width and a ceiling height against independent readings with the same physical endpoints. Record signed differences in centimeters. Check that the rooms meet at the correct doorway in both runs.
-3. Walk for ten minutes, visiting corners and looking up. Check image sharpness and transitions. Inspect capture interruptions, battery use, storage and thermal warnings. Background the app after saving the first room in a separate test. Reopen and confirm completed rooms remain available.
+2. Walk through two adjacent rooms and back in one scan. Repeat with a new scan. Cross the same doorway in opposite directions. Compare wall lengths, the opening width and a ceiling height against independent readings with the same physical endpoints. Record signed differences in centimeters. Check the doorway in both runs, review suggested areas and compare the floor on return to the starting corner.
+3. Walk for ten minutes, visiting corners and looking up. Check image sharpness and transitions. Inspect mesh coverage for the first and last areas, capture interruptions, battery use, storage and thermal warnings. Background the app after saving the first room in a separate test. Reopen and confirm completed rooms remain available.
 4. Transfer the full archive to a computer. Run `unzip -t`, open the USDZ, and compare the PLY and floor rings. For a depth-matched image, project several reliable pixels onto a wall. Compare reprojected points to the RGB image, accounting for sensor orientation.
 5. Compare video presentation timestamps to `video_frames.jsonl`. Inspect the first and last clear frames in each room and the transition through the doorway. Check photo poses at matching timestamps and inspect gaps in tracking. Record any offset or drift.
 6. Share the compact files with the target agent and verify that wall spans, room adjacency and camera matches survive reconstruction. Review private content before sharing.
