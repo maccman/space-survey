@@ -1,0 +1,24 @@
+{
+  "name": "space-survey",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "ios": "expo run:ios",
+    "start": "expo start",
+    "test": "bash scripts/test.sh",
+    "icon": "swift scripts/Icon.swift"
+  },
+  "dependencies": {
+    "expo": "57.0.34",
+    "expo-build-properties": "57.0.24",
+    "expo-splash-screen": "57.0.12",
+    "react": "19.2.3",
+    "react-native": "0.86.3"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "11.0.13"
+    }
+  }
+}
