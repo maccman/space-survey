@@ -38,6 +38,14 @@ assert all('depth' not in p and (chat/p['file']).exists() for p in d['photos'])
 assert not list(chat.glob('*.mov'))
 print('PASS compact references, no video or depth')
 PY
+python3 scripts/audit-mesh.py "$work/indexed-mesh" > "$work/audit.json"
+python3 - "$work/audit.json" <<'PYEND'
+import json,sys
+j=json.load(open(sys.argv[1]))
+assert j['has_explicit_ranges'] and j['faces']==3 and j['missing_faces']==0
+assert j['tile_components_by_edge']==3
+print('PASS explicit face ranges and independent tile connectivity audit')
+PYEND
 if [[ -n "${TEST_OUTPUT:-}" ]]; then
   mkdir -p "$TEST_OUTPUT"
   cp -R "$work"/{compact,full,fixture,chat} "$TEST_OUTPUT/"

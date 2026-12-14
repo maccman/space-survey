@@ -128,7 +128,13 @@ check(
   "preserve neighboring tile faces and offsets")
 check(
   m.anchors == 3 && m.revisions == 4 && m.minimum.x == 0 && m.maximum.x == 6.5 && m.faces == 3,
-  "latest version of both mesh tiles survives reload")
+  "latest version of all mesh tiles survives reload")
+let indexedMesh = root.appendingPathComponent("indexed-mesh")
+try Files.fm.createDirectory(at: indexedMesh, withIntermediateDirectories: true)
+for name in ["mesh.ply", "mesh_anchors.json"] {
+  try Files.fm.copyItem(
+    at: original.appendingPathComponent(name), to: indexedMesh.appendingPathComponent(name))
+}
 let cloud = try CloudWriter(original)
 cloud.append(P(0, 2, 1), nil, 0)
 cloud.append(P(0, 2, 1), nil, 0)

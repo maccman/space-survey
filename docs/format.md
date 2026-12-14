@@ -60,3 +60,7 @@ The rooms array contains original capture segments. Each segment can have native
 | `roomplan/structure.*` | Merged native structure when multiroom processing succeeds |
 
 Video time is relative to the first observed AR frame. Match by presentation timestamp, allowing timebase rounding. A frame marked transition falls between room scans or during processing. Ignore poses with tracking disabled. The writer can skip frames to avoid blocking tracking. Media availability varies after interruption. Treat any failed room merge as unverified alignment. Preserve these distinctions in the final model.
+
+## Checking tile seams
+
+Run `python3 scripts/audit-mesh.py survey.zip` on the full ZIP or its extracted directory. The audit compares tile counts, verifies global vertex references and explicit index ranges, and counts shared boundary edges across anchors. Rounded 1 mm endpoint matches define connections. The component count can include disconnected furniture, uneven triangulation and missing coverage. Compare like-for-like areas. The route fraction is a separate test of nearby vertices.

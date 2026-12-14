@@ -1,5 +1,16 @@
 # Release checks
 
+## Version 1.2.0 (4)
+
+Install the [signed internal build](https://expo.dev/accounts/maccman/projects/space-survey/builds/a331fdd6-354a-40d0-83d9-004f0e8be9a4) from Safari. The application source is commit 1104e80. This build supersedes build 3, which could stall when the gallery loaded many frames at the same time.
+
+- [Signature and provisioning checks](ipa-verification-1.2.json) verified the embedded offline bundle, camera usage declaration, minimum OS, team and both registered iPhones. The downloaded IPA matched the recorded SHA-256. The install QR code resolved to the same build.
+- The Swift sources passed the device SDK type check. The iOS 26.5 Release simulator ran the gallery, one-tap full export and a doorway confirmation with relaunch and undo on a local walkthrough. A concurrent batch of 30 thumbnail requests completed. The app limits preview decoding to one background queue.
+- A disposable copy of a walkthrough was processed locally. All 292 views loaded upright after verified JPEG removal. The full archive passed its CRC and SHA-256 checks and contained only 34 original stills alongside the movie. All 289 depth maps and 9,594 video log records remained accessible. An empty reviewed selection excluded the original media. Replaying previously exported data cannot restore missing mesh triangles.
+- Synthetic tests cover nearly coincident triangles on different tiles, a rotated orthogonal fit, repeated wall crossings, timestamp matching, a truncated video log, private exports and mask rendering. Use the mesh audit in the format guide to compare edge connectivity separately from route coverage.
+
+No live LiDAR device was connected for this release. Camera accuracy, motion drift, energy use, storage pressure and prolonged scanning still require physical testing. Review automatic picks for people and reflections before sharing. The full export deliberately includes unmasked media.
+
 ## Version 1.1.0 (2)
 
 The [signed internal build](https://expo.dev/accounts/maccman/projects/space-survey/builds/2cf85f70-a563-4fd8-ba8c-4a4de5812779) uses commit `ae1d107`. Expo completed it on December 14, 2026 and lists the download expiry as December 28, 2026 at 10:31 Pacific time. The embedded profile expires August 1, 2027.
