@@ -71,7 +71,19 @@ enum VideoFrames {
       try? Files.fm.removeItem(at: base.appendingPathComponent("photos/" + frame.id + ".jpg"))
     }
   }
-  private static let gate = DispatchSemaphore(value: 2)
+  // Never block Swift's cooperative worker threads behind the movie decoder.
+  // Run bounded, serial, on-demand reads and release temporary pixel buffers per view.
+  private static let previews = DispatchQueue(
+    label: "app.reflect.spacesurvey.previews", qos: .userInitiated)
+  static func load(_ shot: Shot, at base: URL, size: Int) async -> UIImage? {
+    guard !Task.isCancelled else { return nil }
+    return await withCheckedContinuation { continuation in
+      previews.async {
+        let result = autoreleasepool { image(shot, at: base, size: size) }
+        continuation.resume(returning: result)
+      }
+    }
+  }
   private static let cache: NSCache<NSString, UIImage> = {
     let c = NSCache<NSString, UIImage>()
     c.totalCostLimit = 12 * 1024 * 1024
@@ -82,8 +94,6 @@ enum VideoFrames {
     guard let ref = shot.videoFrame else { return Draw.thumbnail(url, size: size) }
     let key = "\(url.path):\(shot.id):\(size)" as NSString
     if let preview = cache.object(forKey: key) { return preview }
-    gate.wait()
-    defer { gate.signal() }
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: size, height: size)

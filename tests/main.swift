@@ -240,6 +240,19 @@ Task.detached {
       backed.shots[0].videoFrame?.logIndex == 2
         && VideoFrames.image(backed.shots[0], at: videoDir, size: 320) != nil,
       "load a verified view from the movie")
+    let movieView = backed.shots[0]
+    let decodedCount = await withTaskGroup(of: Bool.self) { group in
+      for i in 0..<30 {
+        var view = movieView
+        view.id = "Batch-\(i)"
+        let target = view
+        group.addTask { await VideoFrames.load(target, at: videoDir, size: 160) != nil }
+      }
+      var count = 0
+      for await success in group where success { count += 1 }
+      return count
+    }
+    check(decodedCount == 30, "concurrent thumbnail requests complete without stalling the gallery")
     var route = [RecordedFrame]()
     for j in 0...60 {
       var f = rows[0].frame

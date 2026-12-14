@@ -403,9 +403,10 @@ struct PhotoTile: View {
         RoundedRectangle(cornerRadius: 13).fill(.white).frame(height: 131)
       }
       Text(shot.id).font(.caption.monospaced())
-    }.task(id: shot.id) {
-      thumb = await Task.detached { VideoFrames.image(shot, at: Files.dir(s), size: 380) }.value
-    }
+    }.contentShape(Rectangle()).accessibilityElement(children: .ignore).accessibilityLabel(shot.id)
+      .task(id: shot.id) {
+        thumb = await VideoFrames.load(shot, at: Files.dir(s), size: 380)
+      }
   }
 }
 struct PhotoPage: View {
@@ -437,8 +438,7 @@ struct PhotoPage: View {
           .subheadline.monospacedDigit())
       }.navigationTitle(shot.id).navigationBarTitleDisplayMode(.inline)
         .task(id: shot.id) {
-          loaded = await Task.detached { VideoFrames.image(shot, at: Files.dir(s), size: 4096) }
-            .value
+          loaded = await VideoFrames.load(shot, at: Files.dir(s), size: 4096)
           complete = true
         }
     }

@@ -270,8 +270,7 @@ struct MaskPhoto: View {
           rects = approval.masks[shot.id] ?? []
         }
         .task(id: shot.id) {
-          image = await Task.detached { VideoFrames.image(shot, at: Files.dir(survey), size: 1536) }
-            .value
+          image = await VideoFrames.load(shot, at: Files.dir(survey), size: 1536)
         }
     }
   }

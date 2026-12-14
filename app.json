@@ -13,7 +13,7 @@
     "ios": {
       "bundleIdentifier": "app.reflect.spacesurvey",
       "appleTeamId": "789ULN5MZB",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "supportsTablet": false,
       "infoPlist": {
         "NSCameraUsageDescription": "Space Survey records photos, silent video and LiDAR measurements to build a private model of your rooms.",

@@ -110,7 +110,7 @@ struct Thumbnail: View {
         Color.paper
       }
     }.clipShape(RoundedRectangle(cornerRadius: 9)).task(id: shot.id) {
-      image = await Task.detached { VideoFrames.image(shot, at: Files.dir(s), size: 280) }.value
+      image = await VideoFrames.load(shot, at: Files.dir(s), size: 280)
     }
   }
 }
