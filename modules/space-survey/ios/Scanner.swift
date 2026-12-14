@@ -24,6 +24,14 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
   @Published var problem: String?
   @Published var hasCeiling = false
   @Published var denied = false
+  @Published var locationLabel = "Continuous"
+  @Published var driftUntil = -1
+  @Published var finishing = "Saving your space…"
+  private lazy var journal = MeshJournal(dir)
+  private lazy var engine = SurveyEngine(dir)
+  private var lastSnapshot: Double = -10
+  private var lost = false
+  private var gaps = 0
   private let ar = ARSession()
   private var view: RoomCaptureView?
   private var link: CADisplayLink?
@@ -52,19 +60,28 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
   }
   var hint: String {
     if !tracking { return "Slow down and revisit a familiar corner" }
-    if let warning { return warning }
     if stage == .between { return "Walk through the doorway, then start the next room" }
+    if let warning { return warning }
+    if elapsed < driftUntil { return "Views disagree here. Sweep the same corner and floor again." }
     if !note.isEmpty { return note }
     if let live, live.walls.count >= 3 {
-      if live.parts.contains(where: { $0.aperture && !coverage.contains($0.id) }) {
+      if !hasCeiling && elapsed % 12 < 5 { return "Tilt up slowly to include the ceiling here" }
+      if live.parts.contains(where: {
+        $0.aperture && !coverage.contains($0.id) && AreaFinder.distance(camera, $0.center) < 4
+      }) {
         return "Face the doorway or window marked in orange"
       }
-      if missed > 0 { return "Turn toward the orange walls on the map" }
+      if live.walls.contains(where: {
+        !coverage.contains($0.id) && AreaFinder.distance(camera, $0.center) < 4
+      }) {
+        return "Turn toward nearby orange walls on the map"
+      }
       if !hasCeiling { return "Tilt up for a view of the ceiling" }
-      if live.parts.contains(where: { $0.confidence == "low" }) {
+      if live.parts.contains(where: { ($0.aperture || $0.kind == "wall") && $0.confidence == "low" }
+      ) {
         return "Make another slow pass along uncertain edges"
       }
-      return "Check all corners before finishing this room"
+      return "Continue through the next doorway or tap Finish"
     }
     return "Sweep slowly across walls and corners"
   }
@@ -166,7 +183,17 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
     guard let started else { return }
     let meta = FrameInfo(frame, stage == .scanning ? frameID : "transition", started)
     movie?.append(frame.capturedImage, meta)
-    if meta.tracking { lastTracking = t }
+    if meta.tracking {
+      lastTracking = t
+      lost = false
+      if stage == .scanning { journal.sample(frame, time: meta.time) }
+    } else if !lost && t - lastTracking > 1.5 {
+      gaps += 1
+      lost = true
+      if !survey.issues.contains("Tracking paused. Check alignment near interruptions.") {
+        survey.issues.append("Tracking paused. Check alignment near interruptions.")
+      }
+    }
     if Int(meta.time) != elapsed {
       elapsed = Int(meta.time)
       let heat = ProcessInfo.processInfo.thermalState
@@ -182,7 +209,7 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
       }
       if heat == .serious {
         useHighRes = false
-        warning = "Phone getting warm. Finish this room soon."
+        warning = "Phone getting warm. Finish the walk soon."
       }
     }
     guard t - lastCheck > 0.14 else { return }
@@ -204,7 +231,8 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
       || dot(recent!.direction, forward) < 0.945
     guard isNew || t - lastPhoto > 4 else { return }
     if current.contains(where: {
-      length($0.position - position) < 0.32 && dot($0.direction, forward) > 0.974
+      meta.time - $0.time < 18 && length($0.position - position) < 0.32
+        && dot($0.direction, forward) > 0.974
     }) {
       return
     }
@@ -237,31 +265,38 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
     let id = String(format: "P%05d", nextFrame)
     let room = frameID
     let folder = dir
+    let model = live
+    let checks = engine
     captureTask = Task {
       defer { captureTask = nil }
       do {
-        let shot = try await Task.detached(priority: .userInitiated) {
+        let result = try await Task.detached(priority: .userInitiated) {
           try autoreleasepool {
-            try Photography.save(frame, room: room, id: id, origin: started, dir: folder)
+            let raw = try Photography.save(frame, room: room, id: id, origin: started, dir: folder)
+            let shot = checks.inspect(raw, room: model, live: true)
+            let seen = (model?.parts ?? []).filter {
+              ($0.aperture || $0.kind == "wall") && checks.quality($0).sufficient
+            }
+            return (
+              shot, Set(seen.map(\.id)), checks.ceilingNearby(shot.position), checks.lastWarning
+            )
           }
         }.value
-        survey.shots.append(shot)
-        if shot.direction.z > 0.35 { hasCeiling = true }
-        if let live { updateCoverage(live) }
-        if survey.shots.count % 4 == 1 { try Files.save(survey) }
+        survey.shots.append(result.0)
+        coverage = result.1
+        hasCeiling = result.2
+        if result.0.time - result.3 < 2 { driftUntil = elapsed + 6 }
+        if let nearest = model?.sections?.min(by: {
+          AreaFinder.distance($0.center, camera) < AreaFinder.distance($1.center, camera)
+        }), AreaFinder.distance(nearest.center, camera) < 3.2 {
+          locationLabel = nearest.name
+        } else {
+          locationLabel = "Continuous"
+        }
       } catch {
         if !error.localizedDescription.contains("steady") { addIssue(error.localizedDescription) }
       }
     }
-  }
-  private func updateCoverage(_ model: Room) {
-    let shots = roomShots
-    let walls = model.walls
-    coverage = Set(
-      model.parts.filter { part in
-        (part.kind == "wall" || part.aperture)
-          && shots.contains(where: { $0.sees(part, among: walls) })
-      }.map(\.id))
   }
   private var lastModel: TimeInterval = -1
   nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
@@ -270,9 +305,13 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
   private func update(_ room: CapturedRoom) {
     guard stage == .scanning, lastTime - lastModel > 0.35 else { return }
     lastModel = lastTime
-    let model = Room(room, id: frameID, name: "Room \(raw.count+1)")
+    let model = Room(room, id: frameID, name: raw.isEmpty ? "Walkthrough" : "Room \(raw.count+1)")
     live = model
-    updateCoverage(model)
+    if lastTime - lastSnapshot > 3 {
+      lastSnapshot = lastTime
+      let folder = dir
+      journal.queue.async { Recovery.snapshot(model, at: folder) }
+    }
   }
   nonisolated func captureSession(
     _ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction
@@ -300,6 +339,10 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
     guard stage == .scanning else { return }
     stage = .saving
     roomClosing = end
+    if let frame = ar.currentFrame {
+      journal.sample(frame, time: frame.timestamp - (started ?? frame.timestamp), force: true)
+    }
+    if let live { Recovery.snapshot(live, at: dir) }
     view?.captureSession.stop(pauseARSession: false)
     watchdog = Task {
       try? await Task.sleep(for: .seconds(15))
@@ -328,13 +371,13 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
         if let error { throw error }
         let r = try await RoomBuilder(options: []).capturedRoom(from: data)
         let id = frameID
-        let entry = Room(r, id: id, name: "Room \(raw.count+1)")
+        let entry = Room(r, id: id, name: raw.isEmpty ? "Walkthrough" : "Room \(raw.count+1)")
         guard !entry.walls.isEmpty else {
           throw MediaError("No walls found. Scan more slowly in good light.")
         }
         raw.append(r)
         survey.rooms.append(entry)
-        survey.associate()
+
         try Files.save(survey)
         let url = dir.appendingPathComponent("roomplan/" + id + ".json")
         try Files.json(r).write(to: url, options: .atomic)
@@ -370,23 +413,20 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
     stage = .finalizing
     link?.invalidate()
     link = nil
-    UIApplication.shared.isIdleTimerDisabled = false
-    let mesh = ar.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
+    if let frame = ar.currentFrame {
+      journal.sample(frame, time: frame.timestamp - (started ?? frame.timestamp), force: true)
+    }
     ar.pause()
     await captureTask?.value
     await movie?.finish()
     movie = nil
     view = nil
     let folder = dir
-    do {
-      try await Task.detached(priority: .utility) {
-        try MeshCapture.write(mesh, to: folder.appendingPathComponent("mesh.ply"))
-      }.value
-    } catch {
-      addIssue("Mesh unavailable. " + error.localizedDescription)
-      try? Files.fm.removeItem(at: folder.appendingPathComponent("mesh.ply"))
+    if let live, !survey.rooms.contains(where: { $0.id == live.id }), !live.walls.isEmpty {
+      survey.rooms.append(live)
+      addIssue("Using a live outline for the last area. Verify dimensions.")
     }
-    if raw.count > 1 {
+    if raw.count > 1 && survey.rooms.count == raw.count {
       do {
         let structure = try await StructureBuilder(options: []).capturedStructure(from: raw)
         guard structure.rooms.count == raw.count else {
@@ -414,7 +454,13 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
         addIssue("Room \(i+1) USDZ unavailable.")
       }
     }
-    survey.associate()
+    finishing = "Finding areas and checking repeated views…"
+    let input = survey
+    let journal = self.journal
+    survey = await Task.detached(priority: .userInitiated) {
+      Recovery.complete(input, journal: journal)
+    }.value
+    survey.analysis?.trackingGaps = gaps
     if !survey.shots.isEmpty && !survey.shots.contains(where: { $0.depth != nil }) {
       addIssue("No synchronized depth maps were available. Refer to the RoomPlan geometry.")
     }
@@ -429,9 +475,11 @@ final class Scanner: NSObject, ObservableObject, RoomCaptureSessionDelegate, Roo
         block("No scan was recorded. Try again in a well-lit space.")
       } else {
         try Files.save(survey)
+        Recovery.clearAfterSave(survey)
         stage = .finished
       }
     } catch { block("Could not save the full survey. " + error.localizedDescription) }
+    UIApplication.shared.isIdleTimerDisabled = false
     if background != .invalid {
       UIApplication.shared.endBackgroundTask(background)
       background = .invalid

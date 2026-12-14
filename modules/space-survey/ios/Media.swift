@@ -154,9 +154,21 @@ enum Photography {
     guard m.tracking, quality > 0.07 else {
       throw MediaError("Move slowly and hold the phone steady.")
     }
+    let path = "photos/" + id + ".jpg"
+    var s = Shot(
+      id: id, room: room, file: path, time: m.time, pose: m.pose, intrinsics: m.intrinsics,
+      pixels: m.pixels, score: quality)
+    // Write identity, pose and expected sidecar paths first. Recovery validates each file.
+    if let d = f.sceneDepth,
+      CVPixelBufferGetPixelFormatType(d.depthMap) == kCVPixelFormatType_DepthFloat32
+    {
+      s.depth = "depth/" + id + ".f32"
+      s.depthPixels = [CVPixelBufferGetWidth(d.depthMap), CVPixelBufferGetHeight(d.depthMap)]
+      if d.confidenceMap != nil { s.confidenceMap = "depth/" + id + ".u8" }
+    }
+    try Recovery.checkpoint(s, in: dir)
     let image = CIImage(cvPixelBuffer: f.capturedImage)
     // Store sensor-native pixels. EXIF describes display rotation; K stays in sensor space.
-    let path = "photos/" + id + ".jpg"
     guard let cg = context.createCGImage(image, from: image.extent),
       let target = CGImageDestinationCreateWithURL(
         dir.appendingPathComponent(path) as CFURL, "public.jpeg" as CFString, 1, nil)
@@ -168,9 +180,7 @@ enum Photography {
     guard CGImageDestinationFinalize(target) else {
       throw MediaError("Could not write photo. Check available storage.")
     }
-    var s = Shot(
-      id: id, room: room, file: path, time: m.time, pose: m.pose, intrinsics: m.intrinsics,
-      pixels: m.pixels, score: quality)
+    s.confidenceMap = nil
     if let data = f.sceneDepth {
       let depth = data.depthMap
       let w = CVPixelBufferGetWidth(depth)
@@ -189,6 +199,7 @@ enum Photography {
         }
       }
     }
+    try Recovery.checkpoint(s, in: dir)
     return s
   }
   private static func unpack(_ buffer: CVPixelBuffer, _ bytes: Int) throws -> Data {
@@ -206,48 +217,5 @@ enum Photography {
           to: UInt8.self), count: width)
     }
     return data
-  }
-}
-
-enum MeshCapture {
-  static func write(_ anchors: [ARMeshAnchor], to url: URL) throws {
-    let nv = anchors.reduce(0) { $0 + $1.geometry.vertices.count }
-    let nf = anchors.reduce(0) { $0 + $1.geometry.faces.count }
-    guard nv > 0, nf > 0 else { return }
-    let header =
-      "ply\nformat binary_little_endian 1.0\ncomment Space Survey meters Z up\nelement vertex \(nv)\nproperty float x\nproperty float y\nproperty float z\nelement face \(nf)\nproperty list uchar int vertex_indices\nend_header\n"
-    try Data(header.utf8).write(to: url, options: .atomic)
-    let out = try FileHandle(forWritingTo: url)
-    defer { try? out.close() }
-    try out.seekToEnd()
-    for a in anchors {
-      let vertices = a.geometry.vertices
-      var coords = [Float]()
-      coords.reserveCapacity(3 * vertices.count)
-      for i in 0..<vertices.count {
-        let v = vertices.buffer.contents().advanced(by: vertices.offset + vertices.stride * i)
-          .assumingMemoryBound(to: Float.self)
-        let p = surveyPoint(xyz(a.transform * SIMD4<Float>(v[0], v[1], v[2], 1)))
-        coords.append(contentsOf: [p.x, p.y, p.z])
-      }
-      try coords.withUnsafeBytes { try out.write(contentsOf: Data($0)) }
-    }
-    var offset: UInt32 = 0
-    for a in anchors {
-      let f = a.geometry.faces
-      var chunk = Data(capacity: f.count * 13)
-      for i in 0..<f.count {
-        chunk.append(3)
-        for j in 0..<3 {
-          let bytes = f.buffer.contents().advanced(by: (3 * i + j) * f.bytesPerIndex)
-          let index =
-            f.bytesPerIndex == 2 ? UInt32(bytes.load(as: UInt16.self)) : bytes.load(as: UInt32.self)
-          var v = (index + offset).littleEndian
-          withUnsafeBytes(of: &v) { chunk.append(contentsOf: $0) }
-        }
-      }
-      try out.write(contentsOf: chunk)
-      offset += UInt32(a.geometry.vertices.count)
-    }
   }
 }

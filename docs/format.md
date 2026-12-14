@@ -4,7 +4,7 @@ Read the warnings and source in `space_spec.json` first. Use the room geometry t
 
 ## Geometry
 
-The version 1.0 survey uses right-handed meters with Z up. The origin is the initial AR tracking origin. A negative floor elevation is normal. This is a local frame. No compass heading or GPS fix is implied.
+The version 1.1 survey uses right-handed meters with Z up. The origin is the initial AR tracking origin. A negative floor elevation is normal. This is a local frame. No compass heading or GPS fix is implied.
 
 | Input | Conversion |
 |---|---|
@@ -15,7 +15,7 @@ The version 1.0 survey uses right-handed meters with Z up. The origin is the ini
 | Upright object | Local X follows axis, local Y follows Z cross axis, local Z points up |
 | Elevations | Base and top are center.z ± height / 2 |
 
-Use room IDs to group evidence. Match an opening's parent to the corresponding wall ID where available. Deduplicate shared partitions before extruding walls. Zero thickness means unknown. Use polygon corners and native RoomPlan data for uneven heights and curves. The preview uses straight wall segments. Object boxes represent detected extents. Confidence is a detection category and carries no numerical error guarantee.
+Use room IDs for measured geometry and area IDs for photographic groupings. Match an opening's parent to the corresponding wall ID where available. Deduplicate shared partitions before extruding walls. Zero thickness means unknown. Use polygon corners and native RoomPlan data for uneven heights and curves. The preview uses straight wall segments. Object boxes represent detected extents. Confidence is a detection category and carries no numerical error guarantee.
 
 ## Camera and depth
 
@@ -25,6 +25,17 @@ Full-resolution JPEG sensor pixels use the stored width and height. Display the 
 
 When present, the depth file is a row-major array of little-endian Float32 meters. Confidence is a matching UInt8 raster with values 0, 1 and 2 for low, medium and high. Use the recorded depth dimensions. Scale the sensor intrinsics to that grid. Ignore invalid or zero depths. Do not interpolate a missing depth file from a different photo without camera registration.
 
+## Area and evidence index
+
+The rooms array contains original capture segments. Each segment can have native section centers in survey coordinates. One segment can span many areas. Never sum area estimates for suggested groupings or infer new partitions from them.
+
+- Analysis areas list the assigned photograph IDs and the source of the grouping. Passage times are estimated from the stills. When the opening ID is absent, a transition may simply be a change of view. Return visits can share an ID.
+- Evidence cells sample features at different horizontal and vertical positions. The verified count compares the projected distance to usable depth observations. A crop is a normalized upright rectangle [left, top, width, height]. Treat weak matches and transparent or reflective surfaces cautiously.
+- Repeat checks compare earlier and later observations of static surface cells. The signed delta is the change in meters along floor Z or the wall normal. A wall feature uses its ID suffixed with the viewed side. These diagnostics never translate or flatten the original camera poses.
+- The ceiling map contains centers of observed high horizontal patches. Upper cabinets can contribute. Coverage and drift thresholds are heuristics.
+- Mesh statistics include sampled route support and missing area IDs. Coverage is approximate. Inspect the depth cloud and depth rasters wherever geometry is missing.
+- Compact photo lists contain derivatives. Reviewed ZIPs contain only approved derivatives, safe contact sheets and optionally reviewed.mov. Black frames replace excluded intervals. Geometry, area labels and capture times can be sensitive.
+
 ## Full archive
 
 | File | Meaning |
@@ -33,7 +44,10 @@ When present, the depth file is a row-major array of little-endian Float32 meter
 | `depth/P*.f32` and `depth/P*.u8` | Depth and confidence for matching frames, when supplied |
 | `walkthrough.mov` | Silent HEVC with portrait display transform |
 | `video_frames.jsonl` | Calibration, tracking state, time and pose for each accepted video sample |
-| `mesh.ply` | Optional binary little-endian triangle mesh in Z-up survey space |
+| `mesh.ply` | Cumulative binary triangle mesh in Z-up survey space when tiles were available |
+| `mesh_anchors.json` | Latest tile transforms, capture times and revision counts |
+| `depth-cloud.ply` | Colored XYZ point fallback sampled from calibrated scene depth, in survey coordinates. The 3 cm voxel filter uses a bounded cache. |
+| `checksums.json` | Byte count and SHA-256 for every other file in the ZIP |
 | `roomplan/R*.json` and `roomplan/R*.usdz` | Native room capture and model in Apple coordinates |
 | `roomplan/structure.*` | Merged native structure when multiroom processing succeeds |
 

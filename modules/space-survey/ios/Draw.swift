@@ -146,11 +146,13 @@ enum Draw {
             map.pt(p.start), map.pt(p.end),
             p.kind == "window" ? UIColor(hex: 0x4080A8) : Ink.accent, 6)
         }
-        let center = map.pt(r.bounds.center)
-        text(r.name, center, 44, bold: true, background: true)
-        text(
-          String(format: "%.1f m²", r.area), CGPoint(x: center.x, y: center.y + 54), 36, Ink.blue,
-          background: true)
+        if survey.areas.isEmpty {
+          let center = map.pt(r.bounds.center)
+          text(r.name, center, 44, bold: true, background: true)
+          text(
+            String(format: "%.1f m²", r.area), CGPoint(x: center.x, y: center.y + 54), 36, Ink.blue,
+            background: true)
+        }
         for wall in r.walls where CGFloat(wall.width) * map.scale > 95 {
           var side = wall.side
           if dot(side, wall.center - r.bounds.center) < 0 { side = -side }
@@ -166,6 +168,10 @@ enum Draw {
           text(metres(wall.width), .zero, 39, background: true)
           c.restoreGState()
         }
+      }
+      for area in survey.areas {
+        let center = map.pt(area.center)
+        text(String(area.name.prefix(18)), center, 28, Ink.navy, bold: true, background: true)
       }
       if photos {
         for s in survey.curated {
@@ -285,7 +291,8 @@ enum Draw {
               width: image.size.width * k, height: image.size.height * k))
         }
         text(
-          "\(s.room)   ·   \(s.id)   ·   \(Int(s.time))s", CGPoint(x: x, y: y + 316), 27, bold: true
+          "\(s.areaID ?? s.room)   ·   \(s.id)   ·   \(Int(s.time))s", CGPoint(x: x, y: y + 316),
+          27, bold: true
         )
       }
     }

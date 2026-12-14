@@ -14,6 +14,9 @@ struct Review: View {
   @State private var plan: UIImage?
   @State private var showMarkers = true
   @State private var playing = false
+  @State private var editingAreas = false
+  @State private var filter: String?
+  @State private var processing = false
   @State private var player: AVPlayer?
   private var url: URL { Files.dir(survey).appendingPathComponent("walkthrough.mov") }
   var body: some View {
@@ -30,6 +33,48 @@ struct Review: View {
         Text("Plan").tag(1)
         Text("Photos").tag(2)
       }.pickerStyle(.segmented)
+      if survey.status == "Recording" {
+        Button {
+          processing = true
+          let input = survey
+          Task {
+            var output = await Task.detached(priority: .userInitiated) {
+              Recovery.complete(input, journal: MeshJournal(Files.dir(input)))
+            }.value
+            output.status = "Partial"
+            output.issues.append("Recovered interrupted session. Review coverage and video.")
+            rename(output)
+            processing = false
+          }
+        } label: {
+          Label(
+            processing ? "Checking saved views…" : "Recover interrupted scan",
+            systemImage: "arrow.clockwise")
+        }.disabled(processing)
+      } else if !survey.areas.isEmpty {
+        HStack {
+          Button {
+            editingAreas = true
+          } label: {
+            Label("Edit areas", systemImage: "square.split.2x1").font(
+              .subheadline.weight(.semibold))
+          }
+          Spacer()
+          if tab == 2 {
+            Menu {
+              Button("All photos") { filter = nil }
+              ForEach(survey.areas) { a in Button(a.name) { filter = a.id } }
+            } label: {
+              Label(
+                survey.areas.first { $0.id == filter }?.name ?? "All photos",
+                systemImage: "line.3.horizontal.decrease")
+            }
+          } else {
+            Text(survey.rooms.count > 1 ? "Manual sections" : "Continuous scan").font(.caption)
+              .foregroundStyle(Color.hint)
+          }
+        }
+      }
       if tab == 2 {
         gallery
       } else if survey.rooms.isEmpty {
@@ -54,7 +99,7 @@ struct Review: View {
                   .onTapGesture { p in part = map.nearest(p, survey.parts) }
               }
               if showMarkers {
-                ForEach(survey.shots) { s in
+                ForEach(survey.areas.isEmpty ? survey.shots : survey.curated) { s in
                   Button {
                     shot = s
                   } label: {
@@ -75,13 +120,14 @@ struct Review: View {
             if !survey.shots.isEmpty { Toggle("Photos", isOn: $showMarkers).labelsHidden() }
           }
         }
-        if !survey.sample && !survey.warnings.isEmpty {
+        if !survey.sample && (!survey.warnings.isEmpty || survey.analysis != nil) {
           NavigationLink {
-            List(survey.warnings, id: \.self) { Text($0) }.navigationTitle("Scan notes")
+            ScanNotes(survey: survey)
           } label: {
             HStack {
               Label(
-                "Review \(survey.warnings.count) scan notes",
+                survey.warnings.isEmpty
+                  ? "View scan checks" : "Review \(survey.warnings.count) scan notes",
                 systemImage: "exclamationmark.triangle")
               Spacer()
               Image(systemName: "chevron.right")
@@ -115,11 +161,11 @@ struct Review: View {
         exporting = true
       } label: {
         ActionLabel(title: "Export", icon: "square.and.arrow.up")
-      }
-    }.padding(.horizontal, 18).padding(.bottom, 10)
+      }.disabled(processing)
+    }.navigationBarBackButtonHidden(processing).padding(.horizontal, 18).padding(.bottom, 10)
       .background(Color.paper.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        if !survey.sample {
+        if !survey.sample && !processing {
           Menu {
             Button("Rename", systemImage: "pencil") {
               name = survey.name
@@ -131,7 +177,7 @@ struct Review: View {
           }
         }
       }
-      .task {
+      .task(id: survey.areas) {
         let s = survey
         plan = await Task.detached { Draw.plan(s) }.value
         #if targetEnvironment(simulator)
@@ -141,6 +187,12 @@ struct Review: View {
       }
       .sheet(item: $part) { p in PartSheet(p: p, s: survey) }
       .sheet(item: $shot) { p in PhotoPage(s: survey, shot: p) }
+      .sheet(isPresented: $editingAreas) {
+        AreaEditor(draft: survey) { edited in
+          filter = nil
+          rename(edited)
+        }
+      }
       .sheet(isPresented: $exporting) { ExportPanel(survey: survey) }
       .sheet(
         isPresented: $playing,
@@ -182,7 +234,7 @@ struct Review: View {
           }
         }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 8)], spacing: 10) {
-          ForEach(survey.shots) { s in
+          ForEach(survey.shots.filter { filter == nil || $0.areaID == filter }) { s in
             Button {
               shot = s
             } label: {
@@ -226,9 +278,29 @@ struct PartSheet: View {
   let p: Part
   let s: Survey
   @State private var selected: Shot?
+  @State private var plan: UIImage?
   var body: some View {
     NavigationStack {
       List {
+        if !s.sample {
+          Section("Location") {
+            if let plan {
+              GeometryReader { g in
+                let size = min(g.size.width, g.size.height)
+                let map = PlanMap(CGSize(width: size, height: size), s.bounds)
+                ZStack(alignment: .topLeading) {
+                  Image(uiImage: plan).resizable().frame(width: size, height: size)
+                  Circle().stroke(Color.coral, lineWidth: 3).frame(width: 23, height: 23).position(
+                    map.pt(p.center))
+                }.frame(maxWidth: .infinity)
+              }.frame(height: 230)
+            }
+            if let q = s.analysis?.quality.first(where: { $0.part == p.id }) {
+              LabeledContent("Surface samples in view", value: "\(Int(q.fraction*100))%")
+              LabeledContent("Depth matches", value: String(q.depthHits))
+            }
+          }.task { plan = await Task.detached { Draw.plan(s) }.value }
+        }
         Section("Dimensions") {
           LabeledContent("Width", value: metres(p.width))
           LabeledContent("Height", value: metres(p.height))
@@ -239,7 +311,15 @@ struct PartSheet: View {
         if !s.sample {
           let photos = s.shots.filter { $0.surfaces.contains(p.id) }
           Section("Related views") {
-            if photos.isEmpty { Text("No matching views.").foregroundStyle(Color.hint) }
+            if photos.isEmpty {
+              Text("No matching views.").foregroundStyle(Color.hint)
+              if let closest = s.shots.min(by: {
+                AreaFinder.distance($0.position, p.center)
+                  < AreaFinder.distance($1.position, p.center)
+              }) {
+                Button("Inspect nearest camera · " + closest.id) { selected = closest }
+              }
+            }
             ScrollView(.horizontal) {
               LazyHStack {
                 ForEach(photos) { item in
@@ -255,7 +335,7 @@ struct PartSheet: View {
         }
       }.navigationTitle(p.label).navigationBarTitleDisplayMode(.inline)
     }.presentationDetents([.medium, .large]).sheet(item: $selected) { item in
-      PhotoPage(s: s, shot: item)
+      PhotoPage(s: s, shot: item, feature: p.id)
     }
   }
 }
@@ -281,12 +361,24 @@ struct PhotoTile: View {
 struct PhotoPage: View {
   let s: Survey
   let shot: Shot
+  var feature: String?
   var body: some View {
     NavigationStack {
       VStack {
         if let image = UIImage(contentsOfFile: Files.dir(s).appendingPathComponent(shot.file).path)
         {
-          Image(uiImage: image).resizable().scaledToFit()
+          Image(uiImage: image).resizable().scaledToFit().overlay {
+            if let crop = shot.evidence?.first(where: { $0.part == feature })?.crop, crop.count == 4
+            {
+              GeometryReader { g in
+                Rectangle().stroke(Color.coral, lineWidth: 3)
+                  .frame(
+                    width: g.size.width * CGFloat(crop[2]), height: g.size.height * CGFloat(crop[3])
+                  )
+                  .offset(x: g.size.width * CGFloat(crop[0]), y: g.size.height * CGFloat(crop[1]))
+              }
+            }
+          }
         } else {
           Text("Photo unavailable")
         }
@@ -316,6 +408,11 @@ struct ExportPanel: View {
   @State private var files: [URL] = []
   @State private var error: String?
   @State private var folders: [URL] = []
+  @State private var choosing = false
+  @State private var reviewing = false
+  @State private var chosen = Set<String>()
+  @State private var approval = Approval()
+  @State private var initialized = false
   var body: some View {
     NavigationStack {
       List {
@@ -332,6 +429,13 @@ struct ExportPanel: View {
         }
         if let error { Text(error).foregroundStyle(.red) }
         Section {
+          if !survey.shots.isEmpty {
+            Button {
+              choosing = true
+            } label: {
+              Label("Choose photos · \(chosen.count) selected", systemImage: "checkmark.circle")
+            }
+          }
           Button {
             prepare(false)
           } label: {
@@ -350,8 +454,27 @@ struct ExportPanel: View {
           }
         } footer: {
           Text(
-            "One ZIP for a desktop agent. Includes all available photos, video, camera poses, depth maps and RoomPlan files."
+            "Originals included. This ZIP contains all photos and video, depth, camera poses and room geometry. Private copy masks do not apply."
           )
+        }
+        if !survey.sample {
+          Section {
+            Button {
+              reviewing = true
+            } label: {
+              Label("Review and mask media", systemImage: "hand.raised")
+            }
+            Button {
+              prepare(true, privateCopy: true)
+            } label: {
+              Label("Reviewed ZIP · \(approval.masks.count) photos", systemImage: "lock.doc").font(
+                .headline)
+            }
+          } footer: {
+            Text(
+              "Includes the layout and only the images you approve. Unapproved video frames are black. Without approved intervals, video is omitted. No originals, depth maps or colored point clouds."
+            )
+          }
         }
         if !files.isEmpty {
           Section("Chat attachments") {
@@ -378,23 +501,51 @@ struct ExportPanel: View {
         Button("Done") { dismiss() }.disabled(busy)
       }
     }.tint(.ink).interactiveDismissDisabled(busy)
+      .onAppear {
+        if !initialized {
+          chosen = Set(survey.curated.map(\.id))
+          initialized = true
+        }
+      }
+      .sheet(isPresented: $choosing, onDismiss: { files = [] }) {
+        SelectionReview(survey: survey, privateCopy: false, approval: $approval, chosen: $chosen)
+      }
+      .sheet(isPresented: $reviewing) {
+        SelectionReview(survey: survey, privateCopy: true, approval: $approval, chosen: $chosen)
+      }
       .sheet(item: $share) { group in ShareFiles(urls: group.urls) }
       .onDisappear {
-        if !busy && share == nil { for folder in folders { try? Files.fm.removeItem(at: folder) } }
+        if !busy && share == nil && !choosing && !reviewing {
+          for folder in folders { try? Files.fm.removeItem(at: folder) }
+        }
       }
   }
-  private func prepare(_ full: Bool) {
+  private func prepare(_ full: Bool, privateCopy: Bool = false) {
     busy = true
     error = nil
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "survey-export-" + UUID().uuidString)
     folders.append(root)
-    let s = survey
+    var draft = survey
+    if !full { draft.selection = draft.shots.map(\.id).filter { chosen.contains($0) } }
+    let s = draft
+    let approved = privateCopy ? approval : nil
+    if privateCopy { files = [] }
     Task {
       defer { busy = false }
       do {
         let urls = try await Task.detached(priority: .userInitiated) {
-          try Export.prepare(s, full: full, root: root)
+          var masked: URL?
+          if let approved, !approved.video.isEmpty {
+            try Files.fm.createDirectory(at: root, withIntermediateDirectories: true)
+            let target = root.appendingPathComponent("reviewed.mov")
+            try await ReviewedVideo.write(
+              Files.dir(s).appendingPathComponent("walkthrough.mov"), to: target,
+              ranges: approved.video)
+            masked = target
+          }
+          return try Export.prepare(
+            s, full: full, root: root, approval: approved, reviewedMovie: masked)
         }.value
         if full { share = ShareGroup(urls: urls) } else { files = urls }
       } catch { self.error = error.localizedDescription }

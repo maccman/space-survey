@@ -6,6 +6,10 @@ enum Export {
     Reconstruct this existing space as an editable, dimensionally consistent 3D model.
     Start with space_spec.json and the plan. Build floors, walls and openings in meters.
     Treat the measured shell as the starting point. Keep inferred details separate.
+    Use analysis.areas to group the views. They are suggested or edited uses of space.
+    Preserve room geometry once. Treat view transitions without openings as hypotheses.
+    Check analysis.drift before registering repeated views. No pose corrections were applied.
+    Prefer the depth-cloud.ply and original maps where mesh.ply is partial. Keep unknown areas open.
     Match views to the camera poses and use photos for materials, color, furniture,
     structure and ceiling details. Inspect door transitions in the walkthrough when available.
     Compare the model against at least three reference cameras and report deviations,
@@ -15,7 +19,9 @@ enum Export {
     Keep original geometry, props and any proposed changes in separate named collections.
     These are phone estimates. Verify critical clearances on site before fabrication.
     """
-  static func spec(_ s: Survey, shots: [Shot], full: Bool, media: [String]) throws -> Data {
+  static func spec(_ s: Survey, shots: [Shot], full: Bool, media: [String], reviewed: Bool = false)
+    throws -> Data
+  {
     struct Coordinate: Encodable {
       let handedness = "right handed, Z up"
       let origin =
@@ -39,10 +45,14 @@ enum Export {
       let confidence =
         "RoomPlan classification confidence, not a length tolerance. Curved spans are approximated in the preview."
       let visibility =
-        "Shot surfaces are estimated frustum matches with simple wall occlusion. Confirm visually."
+        "Surface samples use calibrated depth and wall cutouts. Evidence crops use upright normalized x,y,width,height. Glass and occlusion can cause mismatches. Confirm visually."
     }
     struct Spec: Encodable {
-      var schema_version = "1.0"
+      var schema_version = "1.1"
+      let analysis: Analysis?
+      let reviewed_copy: Bool
+      let photo_count: Int
+      let file_count: Int
       let project: String
       let date: Date
       let units = "meters"
@@ -56,13 +66,29 @@ enum Export {
       let archive: Bool
     }
     let source = s.sample ? "Synthetic demonstration" : "Apple RoomPlan (LiDAR and camera)"
+    var analysis = s.analysis
+    if !full || reviewed, var a = analysis {
+      let ids = Set(shots.map(\.id))
+      for k in a.areas.indices { a.areas[k].members.removeAll { !ids.contains($0) } }
+      for k in a.passages.indices { a.passages[k].photos.removeAll { !ids.contains($0) } }
+      analysis = a
+    }
     return try Files.json(
       Spec(
+        analysis: analysis, reviewed_copy: reviewed, photo_count: shots.count,
+        file_count: media.count + 1,
         project: s.name, date: s.date, measurements: Measurement(source: source), area_m2: s.area,
         rooms: s.rooms, photos: shots, warnings: s.warnings, files: media.sorted(), archive: full))
   }
 
-  static func prepare(_ s: Survey, full: Bool, root: URL) throws -> [URL] {
+  static func prepare(
+    _ input: Survey, full: Bool, root: URL, approval: Approval? = nil, reviewedMovie: URL? = nil
+  ) throws -> [URL] {
+    var s = input
+    if let approval {
+      s.selection = s.shots.filter { approval.masks[$0.id] != nil }.map(\.id)
+      s.name = "Reviewed space"
+    }
     let original = Files.dir(s)
     let out = root.appendingPathComponent("attachments")
     try Files.fm.createDirectory(at: out, withIntermediateDirectories: true)
@@ -79,21 +105,14 @@ enum Export {
     try write("dollhouse.png", Draw.doll(s, opaque: true).pngData())
     try write("reverse.png", Draw.doll(s, angle: 2.58, opaque: true).pngData())
     let curated = s.curated
-    for i in stride(from: 0, to: curated.count, by: 9) {
-      let shots = Array(curated[i..<min(i + 9, curated.count)])
-      try autoreleasepool {
-        try write(
-          "contact-\(i/9+1).jpg",
-          Draw.sheet(shots, base: original).jpegData(compressionQuality: 0.86))
-      }
-    }
     var small = [Shot]()
     for var shot in curated {
       try autoreleasepool {
         guard let image = Draw.thumbnail(original.appendingPathComponent(shot.file), size: 1536)
         else { throw MediaError("Missing photo " + shot.id) }
         shot.file = shot.id + ".jpg"
-        try write(shot.file, image.jpegData(compressionQuality: 0.86))
+        let rendered = try approval?.render(image, id: shot.id) ?? image
+        try write(shot.file, rendered.jpegData(compressionQuality: 0.86))
         // Compact JPEGs are upright. Keep calibration explicitly tied to the original sensor.
         shot.orientation =
           "upright derivative; pixels and K refer to original. Rotate 90 degrees clockwise and scale to this JPEG."
@@ -103,19 +122,52 @@ enum Export {
         small.append(shot)
       }
     }
-    var media: [(String, URL)] = []
-    if full && !s.sample { media = try Archive.contents(original).filter { $0.0 != "survey.json" } }
-    let names = attachments.map(\.lastPathComponent) + media.map { $0.0 }
-    try write("space_spec.json", spec(s, shots: full ? s.shots : small, full: full, media: names))
+    // Contact sheets must always derive from the exact JPEGs being shared.
+    for i in stride(from: 0, to: small.count, by: 9) {
+      let shots = Array(small[i..<min(i + 9, small.count)])
+      try autoreleasepool {
+        try write(
+          "contact-\(i/9+1).jpg", Draw.sheet(shots, base: out).jpegData(compressionQuality: 0.86))
+      }
+    }
+    var media = [(String, URL)]()
+    if full && !s.sample && approval == nil {
+      let expected = Set(
+        s.shots.flatMap { [$0.file, $0.depth, $0.confidenceMap].compactMap { $0 } })
+      let extras = Set([
+        "mesh.ply", "depth-cloud.ply", "mesh_anchors.json", "walkthrough.mov", "video_frames.jsonl",
+      ])
+      media = try Archive.contents(original).filter { file, _ in
+        expected.contains(file) || extras.contains(file)
+          || (file.hasPrefix("roomplan/") && (file.hasSuffix(".json") || file.hasSuffix(".usdz")))
+      }
+      let missing = expected.subtracting(media.map { $0.0 })
+      guard missing.isEmpty else {
+        throw MediaError(
+          "Missing \(missing.count) indexed media files. Use the compact handoff or recover the interrupted scan."
+        )
+      }
+    }
+    if let reviewedMovie, approval != nil { media.append(("reviewed.mov", reviewedMovie)) }
+    var names = attachments.map(\.lastPathComponent) + media.map { $0.0 }
+    if full { names.append("checksums.json") }
+    try write(
+      "space_spec.json",
+      spec(
+        s, shots: full && approval == nil ? s.shots : small, full: full, media: names,
+        reviewed: approval != nil))
     guard full else { return attachments }
-    let files = attachments.map { ($0.lastPathComponent, $0) } + media
+    var files = attachments.map { ($0.lastPathComponent, $0) } + media
+    try write("checksums.json", Integrity.manifest(files))
+    files.append(("checksums.json", out.appendingPathComponent("checksums.json")))
     let size = try files.reduce(Int64(0)) { sum, f in
       sum + Int64(try f.1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
     }
     guard Files.available(out) > size + 32_000_000 else {
       throw MediaError("Free space for a second copy of the survey, or share the compact files.")
     }
-    let dest = root.appendingPathComponent("Space-Survey-" + String(s.id.prefix(8)) + ".zip")
+    let dest = root.appendingPathComponent(
+      (approval == nil ? "Space-Survey-" : "Reviewed-") + String(s.id.prefix(8)) + ".zip")
     try Archive.zip(files, to: dest)
     return [dest]
   }

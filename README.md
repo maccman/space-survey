@@ -1,6 +1,6 @@
 # Space Survey
 
-Record connected rooms on a LiDAR iPhone, inspect a measured cutaway and export a survey for a 3D reconstruction agent. The app runs locally on iOS 26 or later.
+Survey a whole floor in one walk on a LiDAR iPhone, inspect a measured cutaway and export a survey for a 3D reconstruction agent. The app runs locally on iOS 26 or later.
 
 [Install the internal build in Safari](https://expo.dev/accounts/maccman/projects/space-survey/builds/cb7601d7-afa0-41e1-ad32-b40ac84bf80b) on a registered iPhone. Choose **Install** and open **Space Survey** from the Home Screen. The build contains the JavaScript bundle and all native code. No Expo Go, Metro, account setup or AI key is needed to use it.
 
@@ -15,19 +15,21 @@ Record connected rooms on a LiDAR iPhone, inspect a measured cutaway and export 
 1. Open **Explore** to try the sample. Its 48 m² plan is synthetic. It contains no camera footage.
 2. For a real scan, turn on the lights, open connecting doors and free storage for the survey and a ZIP copy. The video target alone is roughly 53 MB per minute. Photographs, depth and mesh add to this.
 3. Choose **Start Scan** and allow camera access. Hold the phone upright. Move slowly around the room, looking across walls from more than one angle. Include each doorway and tilt up toward the ceiling. Revisit orange lines on the map while the room is active.
-4. Tap **Next Room** before leaving the room. Keep the phone facing recognizable features as you pass through the doorway. Choose **Start Next Room** inside the adjoining space. Tracking and silent video continue during the transition. Keep the app open and stay on one floor.
-5. Tap **Finish**. Drag the dollhouse to orbit, pinch to zoom or double-tap to reset. Inspect widths and heights on the plan, select camera points to see the evidence, and review scan notes. The room cards provide a feature list when markers overlap.
+4. Walk straight through each connecting doorway. Include the ceiling, return to your starting corner and keep the phone awake on one floor. The **…** menu offers an optional **Next Room** override to start a separate RoomPlan segment.
+5. Tap **Finish**. Drag the dollhouse to orbit, pinch to zoom or double-tap to reset. Inspect widths and heights on the plan, select camera points to see the evidence, and review scan notes. Use **Edit areas** to rename, split or merge suggested areas. Inspect **Scan notes** for mismatched visits, missing views, uncertain objects and overhead coverage.
 6. Choose **Export**. For chat, start with the compact files described below. Use **Full archive** and Save to Files or AirDrop for a desktop agent.
 
 Measurements are automatic estimates. Scan notes and photo matches are aids to review. Glass, mirrors, hidden corners, tall ceilings and drift can affect the result. Verify fit-critical dimensions independently. The preview shows the detected shell and object envelopes. Photorealistic reconstruction happens in the downstream tool.
 
 ## What to give the model
 
-**Compact handoff** produces shareable attachments. Start with `reconstruct.txt`, `space_spec.json`, `plan.png`, the two cutaways and the contact sheets. Add the selected JPEGs for detail. Up to six images per completed room are ranked by new visible features and sharpness. Tap a file to share it alone or share the set.
+**Compact handoff** produces shareable attachments. Start with `reconstruct.txt`, `space_spec.json`, `plan.png`, the two cutaways and the contact sheets. Add the selected JPEGs for detail. The app selects a view per suggested area, complementary angles and doorway pairs. Use **Choose photos** to adjust the selection. Tap a file to share it alone or share the set.
 
 **Full archive** includes these views, a complete photo index, and the available originals. It may contain sensitive details. Review before sharing. Use the [data guide](docs/format.md) for camera transforms and media conventions. The archive contains data only.
 
-Surveys are saved under Application Support, excluded from device backup. The app requests the camera only. It has no upload service, analytics account, microphone recording or automatic Photos export. The three-dot menu renames or deletes a space. Removing the app deletes the local collection. Keep a full export somewhere safe first. After interruption, review the saved rooms and media. An incomplete room may need a new scan.
+**Reviewed ZIP** includes the measured layout, images explicitly approved in **Review and mask media** and an optional reviewed video. Draw opaque rectangles over sensitive content. The app rebuilds contact sheets from these images and blacks out all video frames outside approved time ranges. Inspect each interval independently. Photo masks do not transfer to video. Normal compact files and full archives retain unmasked imagery.
+
+Surveys are saved under Application Support, excluded from device backup. The app requests the camera only. It has no upload service, analytics account, microphone recording or automatic Photos export. The three-dot menu renames or deletes a space. Removing the app deletes the local collection. Keep a full export somewhere safe first. After interruption, open the saved space and choose **Recover interrupted scan** when available. An incomplete room may need a new scan.
 
 ## Development
 

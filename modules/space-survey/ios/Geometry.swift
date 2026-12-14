@@ -33,7 +33,11 @@ extension Room {
           center: point(.zero, o.transform), width: o.dimensions.x, depth: o.dimensions.z,
           height: o.dimensions.y, axis: normalize(a), confidence: String(describing: o.confidence)))
     }
-    self.init(id: id, name: name, parts: parts, floors: floors)
+    self.init(
+      id: id, name: name, parts: parts, floors: floors,
+      sections: r.sections.map {
+        SurveySection(label: $0.label.rawValue, center: surveyPoint($0.center))
+      })
   }
 }
 

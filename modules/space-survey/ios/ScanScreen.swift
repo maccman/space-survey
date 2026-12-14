@@ -86,25 +86,40 @@ struct ScanScreen: View {
           HStack(alignment: .bottom) {
             MiniMap(scan: scan)
             Spacer()
-            Text(scan.stage == .between ? "Room saved" : "Room \(scan.survey.rooms.count+1)").font(
+            Text(scan.stage == .between ? "Room saved" : scan.locationLabel).font(
               .headline
             ).padding(12).background(.black.opacity(0.68), in: Capsule())
           }
           Text(scan.hint).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
             .padding(15).frame(maxWidth: .infinity).background(
               .black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18))
-          Button {
-            if scan.stage == .between { scan.beginRoom() } else { stop(false) }
-          } label: {
-            ActionLabel(
-              title: scan.stage == .between ? "Start Next Room" : "Next Room",
-              icon: "door.left.hand.open")
+          if scan.stage == .between {
+            Button {
+              scan.beginRoom()
+            } label: {
+              ActionLabel(title: "Start Next Room", icon: "door.left.hand.open")
+            }
+          } else {
+            HStack {
+              Label(
+                "Walk through doors freely",
+                systemImage: "point.bottomleft.forward.to.point.topright.scurvepath"
+              ).font(.footnote.weight(.semibold))
+              Spacer()
+              Menu {
+                Button("Next Room · manual split", systemImage: "door.left.hand.open") {
+                  stop(false)
+                }
+              } label: {
+                Image(systemName: "ellipsis.circle").font(.title2).frame(width: 44, height: 44)
+              }.accessibilityLabel("More capture options")
+            }.padding(.leading, 14).background(.black.opacity(0.66), in: Capsule())
           }
         }.padding(18)
       } else {
         VStack(spacing: 16) {
           ProgressView().tint(.white)
-          Text(scan.stage == .ready ? "Preparing camera…" : "Saving your space…")
+          Text(scan.stage == .ready ? "Preparing camera…" : scan.finishing)
         }.padding(28).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 20))
       }
     }.foregroundStyle(.white).tint(.white)
@@ -121,7 +136,9 @@ struct ScanScreen: View {
         }
         Button("Keep scanning", role: .cancel) {}
       } message: {
-        Text("Check orange edges, doorways and the ceiling before moving on.")
+        Text(
+          "Review orange edges or tilt up for a ceiling view. You can still finish and inspect the results."
+        )
       }
   }
   private func stop(_ end: Bool) {

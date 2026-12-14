@@ -96,7 +96,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 9) {
               Text("Scan your first space").font(.title2.bold()).tracking(-0.6)
               Text(
-                "Walk through each room. Space Survey captures dimensions, photos and silent video as you go."
+                "Scan the whole floor in one walk. Move through doorways and tap Finish at the end."
               ).font(.body).foregroundStyle(Color.hint).lineSpacing(3)
             }.padding(.horizontal, 3)
           } else {
@@ -150,7 +150,10 @@ struct LibraryView: View {
             rename: { edited in
               do {
                 try Files.save(edited)
-                spaces = Files.list()
+                if edited.status != "Recording", edited.analysis != nil {
+                  Recovery.clearAfterSave(edited)
+                }
+                if let i = spaces.firstIndex(where: { $0.id == edited.id }) { spaces[i] = edited }
               } catch { self.error = error.localizedDescription }
             }, delete: { toDelete = item })
         }
@@ -204,7 +207,9 @@ struct LibraryView: View {
   }
 }
 func summary(_ s: Survey) -> String {
-  "\(s.rooms.count) " + (s.rooms.count == 1 ? "room" : "rooms") + "  ·  "
+  let count = s.areas.isEmpty ? s.rooms.count : s.areas.count
+  let kind = s.areas.isEmpty ? "room" : "area"
+  return "\(count) " + kind + (count == 1 ? "" : "s") + "  ·  "
     + (s.area > 0 ? String(format: "%.1f m²", s.area) : "Area pending")
 }
 struct Guide: View {
@@ -220,15 +225,15 @@ struct Guide: View {
             "Allow space for photos and silent video. Avoid mirrors and direct glare.",
             systemImage: "camera")
         }
-        Section("One room at a time") {
+        Section("One continuous walk") {
           Label(
             "Walk slowly around the perimeter. Include corners, windows, doorways and the ceiling.",
             systemImage: "viewfinder")
           Label(
-            "Revisit orange edges. Tap Next Room, walk through the doorway and start the next room without locking the phone.",
+            "Walk through doors without tapping. Revisit orange edges and finish near your starting corner. For separate RoomPlan scans, use Next Room in the capture menu.",
             systemImage: "door.left.hand.open")
           Label(
-            "Finish on the same floor. Check measurements before relying on them.",
+            "Stay on one floor. Review suggested areas and check measurements before relying on them.",
             systemImage: "ruler")
         }
         Section("On this iPhone") {

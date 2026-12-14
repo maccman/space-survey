@@ -65,6 +65,7 @@ struct Room: Codable, Identifiable, Hashable {
   var name: String
   var parts: [Part]
   var floors: [[P]]
+  var sections: [SurveySection]?
   var area: Float { floors.reduce(0) { $0 + abs(polygonArea($1)) } }
   var walls: [Part] { parts.filter { $0.kind == "wall" } }
   var bounds: Bounds {
@@ -88,6 +89,11 @@ struct Shot: Codable, Identifiable, Hashable {
   var confidenceMap: String?
   var depthPixels: [Int]?
   var surfaces: [String] = []
+  var areaID: String?
+  var evidence: [Evidence]?
+  var ceilingCells: Int?
+  var visualPenalty: Float?
+  var subject: P?
   var position: P { P(pose[12], pose[13], pose[14]) }
   var direction: P { -P(pose[8], pose[9], pose[10]) }
 
@@ -127,6 +133,10 @@ struct Survey: Codable, Identifiable, Hashable {
   var issues: [String] = []
   var status = "Recording"
   var sample = false
+  var analysis: Analysis?
+  var selection: [String]?
+  var areas: [SurveyArea] { analysis?.areas ?? [] }
+  var recommended: [Shot] { AreaFinder.select(self) }
   var area: Float { rooms.reduce(0) { $0 + $1.area } }
   var bounds: Bounds { Bounds(rooms.flatMap { [$0.bounds.low, $0.bounds.high] }) }
   var parts: [Part] { rooms.flatMap(\.parts) }
@@ -138,21 +148,35 @@ struct Survey: Codable, Identifiable, Hashable {
       items.append("Interrupted scan. Check the saved rooms and media before use.")
     }
     for r in rooms {
-      let media = shots.filter { $0.room == r.id }
-      let seen = Set(media.flatMap(\.surfaces))
-      let missed = r.parts.filter { ($0.aperture || $0.kind == "wall") && !seen.contains($0.id) }
-      if !missed.isEmpty {
-        items.append("\(r.name) · \(missed.count) walls or openings lack a matching photo.")
-      }
-      if !media.contains(where: { $0.direction.z > 0.35 }) {
-        items.append("\(r.name) · Missing upward view of the ceiling.")
+      if analysis == nil {
+        let seen = Set(shots.filter { $0.room == r.id }.flatMap(\.surfaces))
+        let count = r.parts.filter { ($0.aperture || $0.kind == "wall") && !seen.contains($0.id) }
+          .count
+        if count > 0 { items.append("\(r.name) · \(count) walls or openings lack a photo.") }
       }
       if r.area == 0 { items.append("\(r.name) · Incomplete floor outline.") }
-      if r.parts.contains(where: { $0.confidence == "low" }) {
-        items.append("\(r.name) · Low-confidence geometry. Check the highlighted surfaces.")
+      let uncertain = r.parts.filter { $0.confidence == "low" }
+      if uncertain.contains(where: { $0.aperture || $0.kind == "wall" }) {
+        items.append("\(r.name) · Check uncertain walls or openings.")
+      }
+      let objects = uncertain.filter { !$0.aperture && $0.kind != "wall" }
+      if !objects.isEmpty {
+        items.append("\(r.name) · \(objects.count) object detections are uncertain.")
       }
       if r.parts.contains(where: { $0.approxCurve }) {
         items.append("\(r.name) · Curved wall approximated in preview. Refer to RoomPlan geometry.")
+      }
+    }
+    if let a = analysis {
+      if !a.weakParts.isEmpty {
+        items.append("\(a.weakParts.count) walls or openings need better views.")
+      }
+      for zone in a.areas where zone.ceiling != "Good" {
+        items.append("\(zone.name) · \(zone.ceiling) ceiling coverage.")
+      }
+      for drift in a.drift where drift.flagged { items.append(drift.message) }
+      if let m = a.mesh, m.partial {
+        items.append("Partial mesh. Check the depth cloud and original maps.")
       }
     }
     return items
@@ -166,19 +190,11 @@ struct Survey: Codable, Identifiable, Hashable {
     }
   }
   var curated: [Shot] {
-    var results: [Shot] = []
-    for r in rooms {
-      var pool = shots.filter { $0.room == r.id }
-      var used = Set<String>()
-      func rank(_ s: Shot) -> Float { Float(Set(s.surfaces).subtracting(used).count) * 2 + s.score }
-      for _ in 0..<min(6, pool.count) {
-        guard let s = pool.max(by: { rank($0) < rank($1) }) else { break }
-        results.append(s)
-        used.formUnion(s.surfaces)
-        pool.removeAll { $0.id == s.id }
-      }
+    if let selection {
+      let index = Dictionary(shots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+      return selection.compactMap { index[$0] }
     }
-    return results
+    return recommended
   }
 }
 
@@ -212,7 +228,7 @@ enum Files {
       guard let d = try? Data(contentsOf: p.appendingPathComponent("survey.json")),
         var s = try? decoder.decode(Survey.self, from: d)
       else { return nil }
-      if s.status == "Recording" { s.associate() }
+      if s.status == "Recording" { Recovery.restore(&s, at: p) }
       return s
     }.sorted { $0.date > $1.date }
   }
