@@ -1,0 +1,4 @@
+interface:
+  display_name: "Space Survey · Scan audit"
+  short_description: "Check evidence, timing and coverage in a survey"
+  default_prompt: "Use $space-survey-audit to inspect my export, report coverage gaps and recommend targeted rescans."

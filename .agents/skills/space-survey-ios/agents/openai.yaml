@@ -1,0 +1,4 @@
+interface:
+  display_name: "Space Survey · iOS"
+  short_description: "Build and verify the native LiDAR capture app"
+  default_prompt: "Use $space-survey-ios to diagnose a capture issue and verify the fix on the appropriate targets."
