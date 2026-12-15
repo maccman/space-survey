@@ -62,7 +62,7 @@ The [repository skills](.agents/skills) cover capture through delivery. Open thi
 | --- | --- |
 | [`$space-survey-ios`](.agents/skills/space-survey-ios/SKILL.md) | Fix the native capture, review or export pipeline and verify an internal build. |
 | [`$space-survey-audit`](.agents/skills/space-survey-audit/SKILL.md) | Inspect a scan, verify movie-backed views and identify missing coverage. |
-| [`$space-survey-reconstruct`](.agents/skills/space-survey-reconstruct/SKILL.md) | Model the existing space and compare Blender surfaces with recorded depth. |
+| [`$space-survey-reconstruct`](.agents/skills/space-survey-reconstruct/SKILL.md) | Pair a modeler and reviewer per room. Both render each revision and check it against the photos and recorded depth. |
 | [`$space-survey-splats`](.agents/skills/space-survey-splats/SKILL.md) | Train a photographic walkthrough and evaluate new viewpoints. |
 | [`$space-survey-viewer`](.agents/skills/space-survey-viewer/SKILL.md) | Build and verify a walkable model, dollhouse, renders and offline downloads. |
 

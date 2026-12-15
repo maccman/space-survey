@@ -1,4 +1,4 @@
 interface:
   display_name: "Space Survey · Reconstruction"
-  short_description: "Fit an editable 3D model to calibrated survey views"
-  default_prompt: "Use $space-survey-reconstruct to reconstruct the existing space and check the fit against my scan."
+  short_description: "Model each room with an independent render reviewer"
+  default_prompt: "Use $space-survey-reconstruct with two agents per room to model my scan, independently render and critique each revision, and verify the fixes."
