@@ -53,3 +53,23 @@ ruby scripts/ui.rb
 For another internal release, increment the local build number, check the registered devices and use `npx eas-cli@latest build --platform ios --profile preview` from the linked project. Preserve the existing distribution certificate. Validate the downloaded IPA using `python3 scripts/verify-ipa.py path/to/build.ipa` with a compatible authenticated EAS CLI on PATH.
 
 See [release checks](docs/verification.md) for simulator coverage and the remaining hardware checks.
+
+## Working with a survey in Codex
+
+The [repository skills](.agents/skills) cover capture through delivery. Open this checkout in Codex and invoke the relevant skill by name.
+
+| Skill | When to use it |
+| --- | --- |
+| [`$space-survey-ios`](.agents/skills/space-survey-ios/SKILL.md) | Fix the native capture, review or export pipeline and verify an internal build. |
+| [`$space-survey-audit`](.agents/skills/space-survey-audit/SKILL.md) | Inspect a scan, verify movie-backed views and identify missing coverage. |
+| [`$space-survey-reconstruct`](.agents/skills/space-survey-reconstruct/SKILL.md) | Model the existing space and compare Blender surfaces with recorded depth. |
+| [`$space-survey-splats`](.agents/skills/space-survey-splats/SKILL.md) | Train a photographic walkthrough and evaluate new viewpoints. |
+| [`$space-survey-viewer`](.agents/skills/space-survey-viewer/SKILL.md) | Build and verify a walkable model, dollhouse, renders and offline downloads. |
+
+Start a new scan review with `$space-survey-audit`. Keep the input and derived imagery outside this checkout. For a read-only inventory check from the repository root, run the following with Python 3.10 or newer.
+
+```sh
+python3 .agents/skills/space-survey-audit/scripts/audit.py /path/to/survey.zip
+```
+
+Run `python3 -B tests/test_survey_skills.py` for synthetic checks. The movie test requires PyAV and Pillow. The depth fit test requires Blender on PATH. Tests for unavailable optional tools are skipped.

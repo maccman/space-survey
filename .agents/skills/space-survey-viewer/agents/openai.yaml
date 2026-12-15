@@ -1,0 +1,4 @@
+interface:
+  display_name: "Space Survey · 3D viewer"
+  short_description: "Build and test a walkthrough, renders and dollhouse"
+  default_prompt: "Use $space-survey-viewer to turn my reconstruction into a walkable viewer with matched Blender renders."

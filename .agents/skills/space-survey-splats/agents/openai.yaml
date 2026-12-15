@@ -1,0 +1,4 @@
+interface:
+  display_name: "Space Survey · Gaussian splats"
+  short_description: "Train and assess a photographic walkthrough"
+  default_prompt: "Use $space-survey-splats to build a Gaussian tour from a full export and check novel views."
