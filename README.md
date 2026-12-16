@@ -31,6 +31,10 @@ Measurements are automatic estimates. Scan notes and photo matches are aids to r
 
 Surveys are saved under Application Support, excluded from device backup. The app requests the camera only. It has no upload service, analytics account, microphone recording or automatic Photos export. The three-dot menu offers additional sharing options, renaming and deletion. Removing the app deletes the local collection. Keep a full export somewhere safe first. After interruption, open the saved space and choose **Recover interrupted scan** when available. An incomplete room may need a new scan.
 
+## Browser dollhouse
+
+After reconstruction, use the [static viewer](viewer/README.md) to preview a layered GLB in 3D or plan view. The viewer runs separately from the capture app and supports room links and full-model downloads.
+
 ## Development
 
 Use Node with npm, CocoaPods and Xcode 26.6 or compatible. The minimal Expo SDK 57 app mounts a local native view. SwiftUI owns the library, capture, review and export. RoomPlan and ARKit share the world tracking session. RealityKit draws the cutaway. AVFoundation writes HEVC and the app streams large ZIP files from disk.
