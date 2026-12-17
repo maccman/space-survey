@@ -33,7 +33,7 @@ Surveys are saved under Application Support, excluded from device backup. The ap
 
 ## Browser dollhouse
 
-After reconstruction, use the [static viewer](viewer/README.md) to preview a layered GLB in 3D or plan view. The viewer runs separately from the capture app and supports room links and full-model downloads.
+After reconstruction, use the [static viewer](viewer/README.md) to orbit a layered GLB, inspect its floor plan or walk between rooms. Add eye-level bookmarks to enable a guided tour. The viewer runs separately from the capture app and supports room links and full-model downloads.
 
 ## Development
 

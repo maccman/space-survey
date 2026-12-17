@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Reflector } from 'three/addons/objects/Reflector.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const CUT_HEIGHT = 0.88
@@ -25,7 +26,9 @@ export function prepareModel(root) {
     if (material.map) material.map.anisotropy = 4
     if (material.transparent) material.depthWrite = false
     const add = (mode, g) => {
-      const key = [layer, mode, material.uuid].join('/')
+      // Keep large furnishings in room-sized batches for frustum culling in Walk.
+      const zone = layer === 'furniture' ? node.userData.room : ''
+      const key = [layer, mode, material.uuid, zone].join('/')
       if (!batches.has(key)) batches.set(key, { layer, mode, material, geometries: [] })
       batches.get(key).geometries.push(g)
     }
@@ -117,7 +120,7 @@ function contactShadow(model) {
   return shadow
 }
 
-export function stage(model, renderer) {
+export function stage(model, renderer, walk) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf5f5f2)
   const target = model.bounds.getCenter(new THREE.Vector3())
@@ -143,5 +146,68 @@ export function stage(model, renderer) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
   scene.add(sky, sun, sun.target, model.group, contactShadow(model))
+  const inside = new THREE.Group()
+  const outside = scene.background
+  const mirrors = []
+  if (walk) {
+    const { x, z } = model.bounds.getSize(new THREE.Vector3())
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(x + 1, z + 1),
+      new THREE.MeshStandardMaterial({ color: 0xfaf7f1 }),
+    )
+    ceiling.rotation.x = Math.PI / 2
+    ceiling.position.set(target.x, walk.ceiling, target.z)
+    inside.add(ceiling)
+    for (const fixture of walk.lights || []) {
+      const light = new THREE.PointLight(
+        fixture.color ?? 0xffdbaf,
+        fixture.power,
+        fixture.radius ?? 3.7,
+        1.6,
+      )
+      light.position.fromArray(fixture.position)
+      inside.add(light)
+    }
+    // Reflections use a separate layer. A mirror's virtual camera sees the
+    // furnishing and wall meshes but cannot trigger another reflection pass.
+    if (renderer.extensions.has('EXT_color_buffer_float')) {
+      for (const spec of walk.mirrors || []) {
+        const geometry = spec.oval ? new THREE.CircleGeometry(0.5, 48) : new THREE.PlaneGeometry()
+        geometry.scale(spec.width, spec.height, 1)
+        const mirror = new Reflector(geometry, {
+          textureWidth: 512,
+          textureHeight: 512,
+          multisample: 0,
+          color: 0xb4b8bd,
+          clipBias: 0.001,
+        })
+        mirror.position.fromArray(spec.position)
+        mirror.rotation.y = THREE.MathUtils.degToRad(spec.azimuth)
+        mirror.layers.set(1)
+        inside.add(mirror)
+        mirrors.push(mirror)
+      }
+    }
+    scene.add(inside)
+  }
+  inside.visible = false
+  const ray = new THREE.Raycaster()
+  const direction = new THREE.Vector3()
+  const walls = model.group.children.filter((m) => m.userData.layer === 'wall' && m.userData.mode !== 'cut')
+  scene.userData.updateMirrors = (camera) => {
+    for (const mirror of mirrors) {
+      // Skip expensive off-screen renders for mirrors in other rooms.
+      direction.subVectors(mirror.position, camera.position)
+      ray.far = direction.length() - 0.04
+      ray.set(camera.position, direction.normalize())
+      mirror.visible = ray.far < 7 && !ray.intersectObjects(walls, false).length
+    }
+  }
+  scene.userData.setInterior = (enabled) => {
+    inside.visible = enabled
+    scene.background = enabled ? new THREE.Color(0x576879) : outside
+    sky.intensity = enabled ? 1.94 : 1.84
+    sun.intensity = enabled ? 0.55 : 1.96
+  }
   return scene
 }

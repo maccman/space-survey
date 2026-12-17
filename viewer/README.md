@@ -45,3 +45,36 @@ Build the walls from separate vertical solids with flat caps. Leave a clear gap 
 Use a unique lower-case URL slug for each room. The ID `all` is reserved. Each target is a GLB world position, span is the viewing width or height in metres along the shorter available axis, and optional azimuth is in degrees from +Z toward +X. Room and mode links use fragments such as `#dollhouse/work-area` and `#plan/all`.
 
 Drag to orbit, right-drag to pan and scroll to zoom. On touch screens use one finger to orbit and two to pan or pinch. The plan uses drag to pan. Use the arrow keys to rotate, + and − to zoom, and Home to reset.
+
+## Optional walkthrough
+
+Add a `walk` object and a pair of world coordinates for each room. Place `eye` at standing height over a clear part of the floor. Set `lookAt` to a point of interest. The following example assumes an open studio with a desk and an entrance.
+
+```json
+{
+  "title": "Studio",
+  "rooms": [
+    {
+      "id": "entry", "name": "Entrance", "target": [1, 0.5, 1], "span": 3,
+      "eye": [1, 1.55, 1], "lookAt": [2, 1.2, 3]
+    },
+    {
+      "id": "desk", "name": "Desk", "target": [2, 0.5, 4], "span": 3,
+      "eye": [2, 1.55, 3], "lookAt": [2, 0.95, 4]
+    }
+  ],
+  "walk": {
+    "start": "entry",
+    "ceiling": 2.6,
+    "tour": ["entry", "desk"],
+    "lights": [{ "position": [1, 2.2, 2], "power": 1, "radius": 3 }],
+    "mirrors": [{ "position": [1, 1.55, 0.1], "azimuth": 0, "width": 0.6, "height": 0.9 }]
+  }
+}
+```
+
+The start ID and ceiling height in metres are required. The tour defaults to room order. Optional point lights take a position, positive power and optional radius and integer RGB color. Place each optional mirror slightly in front of its backing and aim its normal into the room using azimuth in degrees. Add `"oval": true` for an ellipse. Reflections require floating-point render targets. The ceiling, lights and reflections are local to Walk and leave the GLB unchanged.
+
+Walk uses the largest connected part of a single flat floor. It projects obstacles between 0.12 and 1.73 m high onto a grid, allowing about 14 cm of clearance around the camera. Make sure open doors have gaps in the geometry. Verify every bookmark and transition after changing furniture. An obstructed eye position snaps to the nearest accessible floor. This approximation is for visualization.
+
+Open a room directly with a link such as `#walk/desk`. Drag to look around and select a floor or map location to walk there. Use WASD to move, the arrow keys to walk and turn, and Page Up or Page Down to tilt. Touch screens also have a joystick. **Play tour** starts at the selected stop and wraps around the itinerary. Pause to inspect a view or take manual control to end the tour. Home restores the current bookmark. Escape returns to the dollhouse.

@@ -1,3 +1,6 @@
+const point = (value) => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
+const positive = (value) => Number.isFinite(value) && value > 0
+
 export function validateProject(project) {
   if (!project.title?.trim() || !Array.isArray(project.rooms)) throw Error('Expected title and rooms')
   const seen = new Set(['all'])
@@ -10,13 +13,45 @@ export function validateProject(project) {
       (room.azimuth != null && !Number.isFinite(room.azimuth)) ||
       !Number.isFinite(room.span) ||
       room.span <= 0 ||
-      !Array.isArray(room.target) ||
-      room.target.length !== 3 ||
-      !room.target.every(Number.isFinite)
+      !point(room.target) ||
+      (project.walk &&
+        (!point(room.eye) ||
+          !point(room.lookAt) ||
+          !positive(room.eye[1]) ||
+          room.eye[1] >= project.walk.ceiling ||
+          (room.eye[0] === room.lookAt[0] && room.eye[2] === room.lookAt[2])))
     ) {
       throw Error('Invalid room bookmark ' + room?.id)
     }
     seen.add(room.id)
+  }
+  if (project.walk) {
+    const { start, ceiling, tour, lights = [], mirrors = [] } = project.walk
+    const valid = (id) => id !== 'all' && seen.has(id)
+    if (
+      !valid(start) ||
+      !positive(ceiling) ||
+      (tour != null && (!Array.isArray(tour) || !tour.length || !tour.every(valid))) ||
+      !Array.isArray(lights) ||
+      lights.some(
+        (l) =>
+          !point(l?.position) ||
+          !positive(l.power) ||
+          (l.radius != null && !positive(l.radius)) ||
+          (l.color != null && (!Number.isInteger(l.color) || l.color < 0 || l.color > 0xffffff)),
+      ) ||
+      !Array.isArray(mirrors) ||
+      mirrors.some(
+        (m) =>
+          !point(m?.position) ||
+          !Number.isFinite(m.azimuth) ||
+          !positive(m.width) ||
+          !positive(m.height) ||
+          (m.oval != null && typeof m.oval !== 'boolean'),
+      )
+    ) {
+      throw Error('Invalid walk settings')
+    }
   }
   return project
 }

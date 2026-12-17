@@ -30,12 +30,21 @@
     <nav class="surface" aria-label="View">
       <button id="dollhouse" data-icon="box" aria-pressed="true">Dollhouse</button>
       <button id="plan" data-icon="plan" aria-pressed="false">Floor plan</button>
+      <button id="walk" data-icon="walk" aria-pressed="false" hidden>Walk</button>
     </nav>
+    <div id="walk-map" class="surface" hidden>
+      <canvas id="wayfinder" aria-label="Current location and direction. Select a place to walk there."></canvas>
+    </div>
+    <div id="stick" aria-hidden="true"><div id="knob"></div></div>
+    <div id="walk-tips" class="surface">Drag to look <em>·</em> Click floor or use WASD to move</div>
+    <span id="announce" role="status"></span>
     <div id="scale"><span></span><i></i></div>
     <div id="toolbar" class="surface" role="group" aria-label="Model controls">
       <button id="rooms" data-icon="rooms" aria-controls="list" aria-expanded="false"><span>All rooms</span><i data-icon="chevron"></i></button>
       <div id="list" class="popup surface" hidden></div>
       <b></b>
+      <button id="tour" class="walk-only"><i class="play" data-icon="play"></i><i class="pause" data-icon="pause" hidden></i><span>Play tour</span><small id="progress"></small></button>
+      <button id="map" class="walk-only" data-icon="map" aria-pressed="true" aria-label="Floor map" title="Floor map"></button>
       <button id="layers" data-icon="layers" aria-controls="options" aria-expanded="false" aria-label="Layers" title="Layers"></button>
       <div id="options" class="popup surface" hidden>
         <label>Furniture <input type="checkbox" checked id="furniture"></label>
@@ -43,7 +52,7 @@
         <label>Room labels <input type="checkbox" id="tags"></label>
       </div>
       <button id="reset" data-icon="reset" aria-label="Reset view" title="Reset view (Home)"></button>
-      <b></b>
+      <b id="zoom-divider"></b>
       <button id="out" aria-label="Zoom out" title="Zoom out (−)" data-icon="minus"></button>
       <button id="in" aria-label="Zoom in" title="Zoom in (+)" data-icon="plus"></button>
       <b class="expand"></b>
@@ -56,6 +65,7 @@
       <p id="description"></p><p id="detail"></p>
       <h3>Navigation</h3>
       <p>Drag to orbit. Use the right mouse button or two fingers to pan. Scroll or pinch to zoom. Select a room for a closer view.</p>
+      <p id="walk-help" hidden>In Walk, drag to look around. Click the floor or map to move. Use WASD, the arrow keys or the touch joystick. Select Play tour for a guided walk. Escape returns to the dollhouse.</p>
       <p>Use the arrow keys to rotate the dollhouse, + and − to zoom, and Home to reset.</p>
     </dialog>
   </main>

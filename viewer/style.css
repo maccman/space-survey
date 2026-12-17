@@ -21,7 +21,7 @@ p {
   margin: 0;
 }
 main,
-canvas,
+main > canvas,
 #labels {
   position: absolute;
   inset: 0;
@@ -29,11 +29,11 @@ canvas,
   width: 100%;
   height: 100%;
 }
-canvas {
+main > canvas {
   cursor: grab;
   touch-action: none;
 }
-canvas:active {
+main > canvas:active {
   cursor: grabbing;
 }
 #labels,
@@ -379,6 +379,9 @@ dialog p {
   }
 }
 @media (max-width: 365px) {
+  #identity > svg {
+    display: none;
+  }
   #rooms {
     min-width: 95px;
   }
@@ -442,5 +445,184 @@ dialog p {
   .closeup #identity {
     margin: -6px;
     padding: 6px;
+  }
+}
+
+#announce {
+  position: absolute;
+  clip-path: inset(100%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+body:not(.walking) :is(.walk-only, #walk-tips, #stick),
+.walking :is(#scale, #hint, #out, #in, #zoom-divider, #layers) {
+  display: none;
+}
+.walking #identity {
+  background: var(--panel);
+  border-radius: 15px;
+  margin: -8px -12px;
+  padding: 8px 12px;
+}
+#walk-map {
+  position: absolute;
+  left: var(--edge);
+  bottom: var(--edge);
+  padding: 12px;
+  border-radius: 19px;
+  width: clamp(146px, 14vw, 210px);
+}
+#wayfinder {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+#map[aria-pressed='true'] {
+  background: #e9e9e4;
+}
+#walk-tips {
+  position: absolute;
+  bottom: calc(var(--edge) + 66px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 13px;
+  border-radius: 20px;
+  font-size: 0.81rem;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#progress {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  color: #747569;
+}
+#progress:empty {
+  display: none;
+}
+#tour svg {
+  width: 15px;
+  fill: currentColor;
+}
+#stick {
+  position: absolute;
+  bottom: calc(var(--edge) + 6px);
+  right: var(--edge);
+  width: 106px;
+  height: 106px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffffbf;
+  background: #24262344;
+  backdrop-filter: blur(5px);
+  border-radius: 50%;
+  touch-action: none;
+  cursor: move;
+}
+#knob {
+  width: 43px;
+  height: 43px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 2px 12px #15151036;
+}
+@media (pointer: fine) and (min-width: 821px) {
+  #stick {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  #walk-map {
+    width: 128px;
+    bottom: calc(var(--edge) + 72px);
+    padding: 8px;
+    border-radius: 13px;
+  }
+  #stick {
+    bottom: calc(var(--edge) + 76px);
+  }
+  #walk-tips {
+    display: none;
+  }
+  nav button {
+    padding: 0 9px;
+    gap: 6px;
+  }
+}
+@media (max-width: 530px) {
+  .walking #identity {
+    padding: 6px;
+    margin: -6px;
+  }
+  #tour {
+    padding: 0 6px;
+    gap: 5px;
+  }
+  .walking #rooms {
+    min-width: 80px;
+    max-width: calc(100vw - 212px);
+    font-size: 0.82rem;
+  }
+  #progress {
+    display: none;
+  }
+  nav {
+    max-width: calc(100vw - 16px);
+  }
+}
+@media (max-width: 370px) {
+  nav button {
+    font-size: 0.81rem;
+    padding: 0 7px;
+    gap: 4px;
+  }
+  nav svg {
+    width: 15px;
+  }
+  .walking #rooms {
+    max-width: calc(100vw - 214px);
+  }
+  #tour i {
+    display: none;
+  }
+}
+@media (max-height: 540px) {
+  #walk-map {
+    width: 105px;
+    left: 12px;
+    bottom: 12px;
+    padding: 7px;
+  }
+  #stick {
+    bottom: 15px;
+    right: 14px;
+  }
+  #walk-tips {
+    display: none;
+  }
+  .walking #identity {
+    padding: 5px;
+    margin: 0;
+  }
+}
+@media (max-height: 540px) and (max-width: 650px) {
+  #walk-map {
+    bottom: 72px;
+  }
+  #stick {
+    bottom: 72px;
+    width: 94px;
+    height: 94px;
+  }
+}
+.walking #walk-tips {
+  animation: dismiss 600ms 6s both;
+}
+@keyframes dismiss {
+  to {
+    opacity: 0;
+    visibility: hidden;
   }
 }

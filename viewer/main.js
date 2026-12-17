@@ -5,6 +5,10 @@ import {
   createElement,
   Box,
   PanelsTopLeft,
+  Footprints,
+  Play,
+  Pause,
+  Map,
   Download,
   Info,
   Layers,
@@ -19,16 +23,22 @@ import {
 } from 'lucide'
 import { fit } from './project.mjs'
 import { prepareModel, stage } from './model.js'
+import { walkthrough } from './walk.js'
 import { shading } from './shading.js'
 
 const $ = (id) => document.getElementById(id)
 const project = PROJECT
 const home = { id: 'all', name: 'All rooms' }
 const rooms = [home, ...project.rooms]
-const canvas = document.querySelector('canvas')
+const canvas = document.querySelector('main > canvas')
+const canvasLabel = canvas.getAttribute('aria-label')
 const dialog = document.querySelector('dialog')
 const icons = {
   box: Box,
+  walk: Footprints,
+  play: Play,
+  pause: Pause,
+  map: Map,
   plan: PanelsTopLeft,
   download: Download,
   info: Info,
@@ -49,7 +59,7 @@ document.title = document.querySelector('h1').textContent = project.title
 for (const id of ['subtitle', 'description', 'detail']) $(id).textContent = project[id] || ''
 $('download').href = project.modelURL
 $('download').download = project.title + '.glb'
-$('info').onclick = () => dialog.showModal()
+$('walk-help').hidden = !project.walk
 $('close').onclick = () => dialog.close()
 dialog.onclick = (e) => {
   const { left, right, top, bottom } = dialog.getBoundingClientRect()
@@ -90,7 +100,8 @@ document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('.popup, #rooms, #layers')) popover()
 })
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && document.querySelector('[aria-expanded=true]')) {
+    e.preventDefault()
     document.querySelector('[aria-expanded=true]')?.focus()
     popover()
   }
@@ -106,10 +117,12 @@ async function openScene() {
   controls.zoomToCursor = true
   controls.rotateSpeed = 0.78
   const model = prepareModel((await new GLTFLoader().loadAsync(project.modelURL)).scene)
-  const scene = stage(model, renderer)
+  const scene = stage(model, renderer, project.walk)
   const render = shading(renderer, camera, scene)
   const labels = []
-  let plan = false,
+  let walking = false,
+    walk,
+    plan = false,
     selected = home,
     frame,
     animation,
@@ -118,8 +131,23 @@ async function openScene() {
     pose,
     lastLayers
   const vector = new THREE.Vector3()
+  let lastPaint = 0,
+    settle
+  const drawWalk = (moving) => {
+    scene.userData.updateMirrors(walk.camera)
+    render(walk.camera, moving)
+  }
   function paint() {
     frame = null
+    clearTimeout(settle)
+    if (walking) {
+      const now = performance.now()
+      const moving = now - lastPaint < 180
+      lastPaint = now
+      drawWalk(moving)
+      if (moving) settle = setTimeout(() => drawWalk(false), 210)
+      return
+    }
     render()
     const pixels = camera.zoom
     document.body.classList.toggle(
@@ -170,14 +198,19 @@ async function openScene() {
     invalidate()
   }
   function layers() {
-    const full = !plan && $('walls').checked
-    const furniture = $('furniture').checked
-    if (full !== lastLayers?.full || furniture !== lastLayers?.furniture) {
-      lastLayers = { full, furniture }
+    const full = walking || (!plan && $('walls').checked)
+    const furniture = walking || $('furniture').checked
+    if (
+      walking !== lastLayers?.walking ||
+      full !== lastLayers?.full ||
+      furniture !== lastLayers?.furniture
+    ) {
+      lastLayers = { full, furniture, walking }
+      scene.userData.setInterior(walking)
       model.show(lastLayers)
       renderer.shadowMap.needsUpdate = true
     }
-    $('labels').hidden = !$('tags').checked
+    $('labels').hidden = walking || !$('tags').checked
     invalidate()
   }
   function focus(snap = false) {
@@ -212,25 +245,63 @@ async function openScene() {
     }
     tick(time)
   }
-  function navigate(room, isPlan, snap = false) {
+  function showRoom(room) {
     selected = room
-    plan = isPlan
+    $('rooms').querySelector('span').textContent = room.name
+    for (const button of $('list').children)
+      button.setAttribute('aria-current', button.dataset.id === room.id)
+    const hash = '#' + (walking ? 'walk' : plan ? 'plan' : 'dollhouse') + '/' + room.id
+    if (location.hash !== hash) history.replaceState(null, '', hash)
+  }
+  function navigate(room, isPlan, snap = false, isWalk = false) {
+    stop()
+    popover()
+    walking = !!project.walk && isWalk
+    plan = !walking && isPlan
+    clearTimeout(settle)
+    document.body.classList.toggle('walking', walking)
+    controls.enabled = !walking
     controls.enableRotate = !plan
     controls.mouseButtons.LEFT = plan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
     controls.touches.ONE = plan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE
-    $('dollhouse').setAttribute('aria-pressed', !plan)
+    $('dollhouse').setAttribute('aria-pressed', !plan && !walking)
     $('plan').setAttribute('aria-pressed', plan)
+    $('walk').setAttribute('aria-pressed', walking)
     $('walls').disabled = plan
     $('walls').parentElement.hidden = plan
-    $('rooms').querySelector('span').textContent = room.name
     $('hint').firstChild.textContent = plan ? 'Drag to pan ' : 'Drag to orbit '
-    for (const button of $('list').children)
-      button.setAttribute('aria-current', button.dataset.id === room.id)
-    popover()
+    $('list').firstElementChild.hidden = walking
+    $('walk-map').hidden = !walking || $('map').getAttribute('aria-pressed') === 'false'
+    canvas.setAttribute(
+      'aria-label',
+      walking ? 'Walk. Drag to look, tap the floor or use WASD to move. Escape leaves Walk.' : canvasLabel,
+    )
     layers()
-    focus(snap)
-    const hash = '#' + (plan ? 'plan' : 'dollhouse') + '/' + room.id
-    if (location.hash !== hash) history.replaceState(null, '', hash)
+    if (walking) {
+      if (!walk)
+        walk = walkthrough(
+          model,
+          project.rooms,
+          project.walk,
+          {
+            canvas,
+            map: $('wayfinder'),
+            stick: $('stick'),
+            knob: $('knob'),
+            tour: $('tour'),
+            progress: $('progress'),
+            announce: $('announce'),
+            select: (id) => showRoom(rooms.find((r) => r.id === id)),
+          },
+          invalidate,
+        )
+      walk.resize(width, height)
+      walk.enter(room.id)
+    } else {
+      walk?.leave()
+      showRoom(room)
+      focus(snap)
+    }
   }
   function resize() {
     width = canvas.clientWidth
@@ -240,7 +311,10 @@ async function openScene() {
     const offset = height <= 540 ? 0 : width <= 820 ? 38 : 14
     Object.assign(camera, { left: -width / 2, right: width / 2, top: height / 2, bottom: -height / 2 })
     camera.setViewOffset(width, height, 0, -offset, width, height)
-    focus(true)
+    if (walking) {
+      walk.resize(width, height)
+      invalidate()
+    } else focus(true)
   }
   function zoomBy(factor) {
     stop()
@@ -250,6 +324,7 @@ async function openScene() {
     invalidate()
   }
   function reset() {
+    if (walking) return navigate(selected, false, true, true)
     $('furniture').checked = true
     $('tags').checked = $('walls').checked = false
     navigate(home, false)
@@ -259,7 +334,7 @@ async function openScene() {
     el.textContent = room.name
     el.dataset.id = room.id
     el.onclick = () => {
-      navigate(room, plan)
+      navigate(room, plan, false, walking)
       $('rooms').focus({ preventScroll: true })
     }
     $('list').append(el)
@@ -269,6 +344,18 @@ async function openScene() {
     $('labels').append(label)
     labels.push({ el: label, target: room.target })
   }
+  $('walk').hidden = !project.walk
+  $('walk').onclick = () => navigate(selected, false, true, true)
+  $('map').onclick = () => {
+    const hide = $('map').getAttribute('aria-pressed') === 'true'
+    $('map').setAttribute('aria-pressed', !hide)
+    $('walk-map').hidden = hide
+    if (!hide) walk.paintMap()
+  }
+  $('info').onclick = () => {
+    walk?.pause()
+    dialog.showModal()
+  }
   $('plan').onclick = () => navigate(selected, true)
   $('dollhouse').onclick = () => navigate(selected, false)
   $('reset').onclick = reset
@@ -277,13 +364,17 @@ async function openScene() {
   $('options').onchange = layers
   function link() {
     const [mode, id] = location.hash.slice(1).split('/')
-    navigate(rooms.find((r) => r.id === id) || home, mode === 'plan', true)
+    navigate(rooms.find((r) => r.id === id) || home, mode === 'plan', true, mode === 'walk')
   }
   addEventListener('hashchange', link)
   addEventListener('resize', resize)
   addEventListener('keydown', (event) => {
     if (dialog.open || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.key === 'Home') reset()
+    if (walking) {
+      if (event.key === 'Escape' && !event.defaultPrevented) navigate(selected, false, true)
+      return
+    }
     if (['=', '+', '-'].includes(event.key)) zoomBy(event.key === '-' ? 0.8 : 1.25)
     if (!plan && event.key.startsWith('Arrow')) {
       stop()
