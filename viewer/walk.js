@@ -360,5 +360,6 @@ export function walkthrough(model, rooms, settings, ui, invalidate) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause()
   })
-  return { camera, enter, leave, resize, pause, paintMap }
+  const moving = () => frame != null && !(playing && wait > 0)
+  return { camera, enter, leave, resize, pause, paintMap, moving }
 }

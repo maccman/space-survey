@@ -78,3 +78,23 @@ The start ID and ceiling height in metres are required. The tour defaults to roo
 Walk uses the largest connected part of a single flat floor. It projects obstacles between 0.12 and 1.73 m high onto a grid, allowing about 14 cm of clearance around the camera. Make sure open doors have gaps in the geometry. Verify every bookmark and transition after changing furniture. An obstructed eye position snaps to the nearest accessible floor. This approximation is for visualization.
 
 Open a room directly with a link such as `#walk/desk`. Drag to look around and select a floor or map location to walk there. Use WASD to move, the arrow keys to walk and turn, and Page Up or Page Down to tilt. Touch screens also have a joystick. **Play tour** starts at the selected stop and wraps around the itinerary. Pause to inspect a view or take manual control to end the tour. Home restores the current bookmark. Escape returns to the dollhouse.
+
+## Interior lighting and renders
+
+For a static interior, bake diffuse lighting from the same geometry and UVs you export. A project can reference the resulting JPEG from `walk.lighting`. Keep the light map next to the project file. This example reserves the top left quadrant for the ceiling.
+
+```json
+{
+  "map": "evening.jpg",
+  "intensity": 8,
+  "bounds": [-1, -2, 5, 4],
+  "ceilingUV": [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]
+}
+```
+
+- Use an sRGB light map with padded, non-overlapping charts on `TEXCOORD_1`. Meshes that share the occlusion map layout can use its `TEXCOORD_0` instead. Intensity multiplies the decoded linear irradiance.
+- Bounds give the minimum X and Z followed by width and depth in metres. Ceiling UV pairs use a top-left origin, ordered left and right at maximum Z, then left and right at minimum Z.
+- For a glossy surface, add `opacity` and `blur` between 0 and 1 to a mirror. Blur is a fraction of the reflected view. Set `horizontal` to true for a horizontal plane. Subtle reflections are deferred until the camera settles.
+- Rebuild the light map after changing the layout. Walk uses the baked light, and the overhead views keep their independent lighting so hiding furniture also removes its shadows.
+
+For an optional still gallery, set `render` on each relevant room to a local JPEG path such as `"stills/desk.jpg"` relative to the project file. Render the actual model from that bookmark. **Renders** opens the gallery, and a link such as `#render/desk` opens a specific still. Use the arrows to switch rooms. **Walk here** goes to the corresponding interactive camera. Closing without visiting returns to the previous view. Review all stills and metadata before publication.

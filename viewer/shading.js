@@ -22,6 +22,7 @@ export function shading(renderer, camera, scene) {
     new THREE.ShaderMaterial({
       uniforms: {
         samples: { value: 32 },
+        interior: { value: false },
         base: { value: target.texture },
         zBuffer: { value: depth },
         size: { value: size },
@@ -39,6 +40,7 @@ export function shading(renderer, camera, scene) {
       uniform sampler2D base, zBuffer;
       uniform vec2 size;
       uniform int samples;
+      uniform bool interior;
       uniform mat4 inverseProjection;
       vec3 viewAt(vec2 uv) {
         vec4 p = inverseProjection * vec4(vec3(uv, texture2D(zBuffer,uv).r)*2.-1., 1.);
@@ -73,6 +75,20 @@ export function shading(renderer, camera, scene) {
           }
           color *= exp(-ao * 5.25/float(samples));
         }
+        if (interior) {
+          // A small halo around bright lamps softens the hard clipping of
+          // the display buffer. Keep it out of the orthographic views.
+          vec3 glow = vec3(0.);
+          vec2 dir = vec2(.447,.894);
+          for(int i=0; i<12; ++i){
+            vec2 offset = dir * (float(i)+1.) * .0025 * size.y / size;
+            vec3 source = texture2D(base,coord+offset).rgb;
+            glow += source*smoothstep(.55,.95,dot(source,vec3(.213,.715,.072)));
+            dir = mat2(-.73737,.67549,-.67549,-.73737)*dir;
+          }
+          vec2 r = coord-.5;
+          color = pow(color,vec3(1.045)) * (1.065-.38*dot(r,r)) + glow*.011;
+        }
         gl_FragColor = vec4(color, 1.);
         #include <colorspace_fragment>
       }
@@ -87,6 +103,7 @@ export function shading(renderer, camera, scene) {
     if (moving) size.multiplyScalar(Math.min(1, Math.sqrt(740000 / (size.x * size.y)))).floor()
     buffer.setSize(size.x, size.y)
     const uniforms = quad.material.uniforms
+    uniforms.interior.value = view.isPerspectiveCamera && scene.userData.baked
     uniforms.samples.value = moving ? 14 : 32
     uniforms.base.value = buffer.texture
     uniforms.zBuffer.value = buffer.depthTexture

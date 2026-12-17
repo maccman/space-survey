@@ -93,3 +93,65 @@ test('a large manual step slides along solid walls and stays on the floor', () =
   nav.move(p, 6, 0)
   assert.ok(p.x > 1 && p.x < 1.5)
 })
+
+test('light maps, reflection planes and room stills must be valid local project assets', () => {
+  const lighting = {
+    map: 'evening.jpg',
+    bounds: [-1, -2, 5, 4],
+    intensity: 7,
+    ceilingUV: [
+      [0.1, 0.1],
+      [0.5, 0.1],
+      [0.1, 0.6],
+      [0.5, 0.6],
+    ],
+  }
+  const mirror = {
+    position: [0, 0, 0],
+    azimuth: 0,
+    width: 4,
+    height: 2,
+    horizontal: true,
+    opacity: 0.12,
+    blur: 0.01,
+  }
+  const check = (changes = {}, plane = mirror, render = 'stills/desk.jpg') =>
+    validateProject({
+      title: 'Example',
+      rooms: [{ ...room, render }],
+      walk: { ...walk, lighting: { ...lighting, ...changes }, mirrors: [plane] },
+    })
+  assert.ok(check())
+  for (const invalid of [
+    { map: '../another-project.jpg' },
+    { bounds: [0, 0, 0, 2] },
+    { intensity: NaN },
+    {
+      ceilingUV: [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+        [1, 1.2],
+      ],
+    },
+  ])
+    assert.throws(() => check(invalid))
+  for (const invalid of [{ opacity: 2 }, { horizontal: 1 }, { blur: -0.5 }])
+    assert.throws(() => check({}, { ...mirror, ...invalid }))
+  for (const path of ['../photo.jpg', 'https://example.org/file.jpg', 'other/private.txt'])
+    assert.throws(() => check({}, mirror, path))
+})
+
+test('occlusion UVs may be shared with the light map when a mesh has no second UV set', () => {
+  const root = new THREE.Group()
+  const texture = new THREE.Texture()
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 0.02, 1),
+    new THREE.MeshStandardMaterial({ aoMap: texture }),
+  )
+  mesh.userData.layer = 'floor'
+  root.add(mesh)
+  const geometry = prepareModel(root).group.children[0].geometry
+  assert.deepEqual(geometry.attributes.uv1.array, geometry.attributes.uv.array)
+  assert.equal(mesh.geometry.attributes.uv1, undefined)
+})

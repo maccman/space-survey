@@ -1,5 +1,22 @@
 const point = (value) => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
 const positive = (value) => Number.isFinite(value) && value > 0
+const fraction = (n) => Number.isFinite(n) && n >= 0 && n <= 1
+
+function validLighting({ map, bounds, ceilingUV, intensity }) {
+  return (
+    typeof map === 'string' &&
+    /^[a-zA-Z0-9_-]+\.jpe?g$/.test(map) &&
+    positive(intensity) &&
+    Array.isArray(bounds) &&
+    bounds.length === 4 &&
+    bounds.every(Number.isFinite) &&
+    bounds[2] > 0 &&
+    bounds[3] > 0 &&
+    Array.isArray(ceilingUV) &&
+    ceilingUV.length === 4 &&
+    ceilingUV.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(fraction))
+  )
+}
 
 export function validateProject(project) {
   if (!project.title?.trim() || !Array.isArray(project.rooms)) throw Error('Expected title and rooms')
@@ -10,6 +27,9 @@ export function validateProject(project) {
       seen.has(room.id) ||
       !/^[a-z][a-z0-9-]*$/.test(room.id) ||
       !room.name?.trim() ||
+      (room.render != null &&
+        (typeof room.render !== 'string' ||
+          !/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.jpe?g$/.test(room.render))) ||
       (room.azimuth != null && !Number.isFinite(room.azimuth)) ||
       !Number.isFinite(room.span) ||
       room.span <= 0 ||
@@ -26,11 +46,12 @@ export function validateProject(project) {
     seen.add(room.id)
   }
   if (project.walk) {
-    const { start, ceiling, tour, lights = [], mirrors = [] } = project.walk
+    const { start, ceiling, tour, lights = [], mirrors = [], lighting } = project.walk
     const valid = (id) => id !== 'all' && seen.has(id)
     if (
       !valid(start) ||
       !positive(ceiling) ||
+      (lighting != null && !validLighting(lighting)) ||
       (tour != null && (!Array.isArray(tour) || !tour.length || !tour.every(valid))) ||
       !Array.isArray(lights) ||
       lights.some(
@@ -47,6 +68,9 @@ export function validateProject(project) {
           !Number.isFinite(m.azimuth) ||
           !positive(m.width) ||
           !positive(m.height) ||
+          (m.horizontal != null && typeof m.horizontal !== 'boolean') ||
+          (m.opacity != null && !fraction(m.opacity)) ||
+          (m.blur != null && !fraction(m.blur)) ||
           (m.oval != null && typeof m.oval !== 'boolean'),
       )
     ) {

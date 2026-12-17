@@ -23,6 +23,9 @@ export function prepareModel(root) {
       }
     }
     const material = node.material
+    if (!geometry.attributes.uv1 && material.aoMap?.channel === 0 && geometry.attributes.uv) {
+      geometry.setAttribute('uv1', geometry.attributes.uv)
+    }
     if (material.map) material.map.anisotropy = 4
     if (material.transparent) material.depthWrite = false
     const add = (mode, g) => {
@@ -120,8 +123,9 @@ function contactShadow(model) {
   return shadow
 }
 
-export function stage(model, renderer, walk) {
+export function stage(model, renderer, walk, lightMap) {
   const scene = new THREE.Scene()
+  scene.userData.baked = !!lightMap
   scene.background = new THREE.Color(0xf5f5f2)
   const target = model.bounds.getCenter(new THREE.Vector3())
   const radius = model.bounds.getSize(new THREE.Vector3()).length() / 2
@@ -149,14 +153,35 @@ export function stage(model, renderer, walk) {
   const inside = new THREE.Group()
   const outside = scene.background
   const mirrors = []
+  const materials = new Set(model.group.children.map((m) => m.material))
   if (walk) {
     const { x, z } = model.bounds.getSize(new THREE.Vector3())
     const ceiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(x + 1, z + 1),
+      new THREE.PlaneGeometry(walk.lighting?.bounds[2] ?? x + 1, walk.lighting?.bounds[3] ?? z + 1),
       new THREE.MeshStandardMaterial({ color: 0xfaf7f1 }),
     )
     ceiling.rotation.x = Math.PI / 2
     ceiling.position.set(target.x, walk.ceiling, target.z)
+    if (lightMap) {
+      const { bounds, ceilingUV } = walk.lighting
+      const [x0, z0, w, d] = bounds
+      ceiling.geometry.setAttribute('uv1', new THREE.Float32BufferAttribute(ceilingUV.flat(), 2))
+      ceiling.position.set(x0 + w / 2, walk.ceiling, z0 + d / 2)
+      lightMap.flipY = false
+      lightMap.channel = 1
+      lightMap.colorSpace = THREE.SRGBColorSpace
+      lightMap.generateMipmaps = false
+      lightMap.minFilter = THREE.LinearFilter
+      materials.add(ceiling.material)
+      for (const mat of materials) {
+        mat.lightMap = lightMap
+        mat.lightMapIntensity = 0
+        if (mat.aoMap) {
+          mat.aoMap.generateMipmaps = false
+          mat.aoMap.minFilter = THREE.LinearFilter
+        }
+      }
+    }
     inside.add(ceiling)
     for (const fixture of walk.lights || []) {
       const light = new THREE.PointLight(
@@ -174,15 +199,48 @@ export function stage(model, renderer, walk) {
       for (const spec of walk.mirrors || []) {
         const geometry = spec.oval ? new THREE.CircleGeometry(0.5, 48) : new THREE.PlaneGeometry()
         geometry.scale(spec.width, spec.height, 1)
+        const resolution = spec.opacity == null ? 512 : spec.horizontal ? 256 : 384
         const mirror = new Reflector(geometry, {
-          textureWidth: 512,
-          textureHeight: 512,
+          textureWidth: resolution,
+          textureHeight: resolution,
           multisample: 0,
           color: 0xb4b8bd,
           clipBias: 0.001,
         })
+        // Translucent reflections keep the diffuse surface underneath, including
+        // its grain and baked shadows. Blur in projected coordinates.
+        if (spec.opacity != null) {
+          const m = mirror.material
+          m.transparent = true
+          m.depthWrite = false
+          m.uniforms.strength = { value: spec.opacity }
+          m.uniforms.spread = { value: spec.blur ?? 0 }
+          m.fragmentShader = `
+            uniform float strength,spread;
+            uniform sampler2D tDiffuse;
+            varying vec4 vUv;
+            void main() {
+              vec2 p=vUv.xy/vUv.w;
+              vec3 reflected=vec3(0.);
+              vec2 dir=vec2(.42,.9075);
+              for(int i=0;i<16;++i){
+                reflected+=texture2D(tDiffuse,p+dir*sqrt((float(i)+.5)/16.)*spread).rgb;
+                dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+              }
+              gl_FragColor=vec4(reflected/16.,strength);
+              #include <colorspace_fragment>
+            }
+          `
+        }
         mirror.position.fromArray(spec.position)
-        mirror.rotation.y = THREE.MathUtils.degToRad(spec.azimuth)
+        mirror.rotation.set(
+          spec.horizontal ? -Math.PI / 2 : 0,
+          THREE.MathUtils.degToRad(spec.azimuth),
+          0,
+          'YXZ',
+        )
+        mirror.userData.floor = spec.horizontal && Math.max(spec.width, spec.height) > 6
+        mirror.userData.faint = spec.opacity < 0.15
         mirror.layers.set(1)
         inside.add(mirror)
         mirrors.push(mirror)
@@ -194,20 +252,31 @@ export function stage(model, renderer, walk) {
   const ray = new THREE.Raycaster()
   const direction = new THREE.Vector3()
   const walls = model.group.children.filter((m) => m.userData.layer === 'wall' && m.userData.mode !== 'cut')
-  scene.userData.updateMirrors = (camera) => {
+  scene.userData.updateMirrors = (camera, moving) => {
     for (const mirror of mirrors) {
+      // Restrict subtle glossy reflections to the full-quality settling pass.
+      if (moving && mirror.userData.faint) {
+        mirror.visible = false
+        continue
+      }
       // Skip expensive off-screen renders for mirrors in other rooms.
       direction.subVectors(mirror.position, camera.position)
       ray.far = direction.length() - 0.04
       ray.set(camera.position, direction.normalize())
-      mirror.visible = ray.far < 7 && !ray.intersectObjects(walls, false).length
+      mirror.visible = mirror.userData.floor || (ray.far < 7 && !ray.intersectObjects(walls, false).length)
     }
   }
   scene.userData.setInterior = (enabled) => {
     inside.visible = enabled
-    scene.background = enabled ? new THREE.Color(0x576879) : outside
-    sky.intensity = enabled ? 1.94 : 1.84
-    sun.intensity = enabled ? 0.55 : 1.96
+    const lit = enabled && lightMap
+    scene.background = enabled ? new THREE.Color(lit ? 0x131922 : 0x576879) : outside
+    sky.intensity = enabled ? (lit ? 0.3 : 1.94) : 1.84
+    sun.intensity = enabled ? (lit ? 0.094 : 0.55) : 1.96
+    if (lightMap)
+      for (const mat of materials) {
+        mat.lightMapIntensity = enabled ? walk.lighting.intensity : 0
+        mat.aoMapIntensity = enabled ? 0.28 : 0.32
+      }
   }
   return scene
 }

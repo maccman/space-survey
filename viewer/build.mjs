@@ -1,6 +1,7 @@
 import { build } from 'esbuild'
 import { readFile, writeFile, mkdir, readdir, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { dirname, resolve } from 'node:path'
 import { validateProject } from './project.mjs'
 
 const [model, config] = process.argv.slice(2)
@@ -21,13 +22,35 @@ if ([...json.buffers, ...(json.images ?? [])].some((item) => item.uri && !item.u
 }
 
 await mkdir('dist', { recursive: true })
+const current = new Set()
 async function asset(prefix, extension, bytes) {
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
   const name = prefix + '-' + hash + extension
   await writeFile('dist/' + name, bytes)
+  current.add(name)
   return name
 }
+async function jpeg(prefix, path) {
+  const data = await readFile(resolve(dirname(config), path))
+  if (data.readUInt16BE(0) !== 0xffd8) throw Error('Expected a JPEG for ' + prefix)
+  return asset(prefix, '.jpg', data)
+}
 const modelURL = await asset('survey', '.glb', glb)
+const lighting = project.walk?.lighting
+if (lighting) {
+  function hasLightUVs(primitive) {
+    if (primitive.attributes.TEXCOORD_1 != null) return true
+    const ao = json.materials?.[primitive.material]?.occlusionTexture
+    return ao && (ao.texCoord ?? 0) === 0 && primitive.attributes.TEXCOORD_0 != null
+  }
+  if (!json.meshes.every((mesh) => mesh.primitives.every(hasLightUVs))) {
+    throw Error('Baked lighting needs TEXCOORD_1 or shared occlusion UVs on every mesh')
+  }
+  lighting.map = await jpeg('lighting', lighting.map)
+}
+for (const room of project.rooms) {
+  if (room.render) room.render = await jpeg('render', room.render)
+}
 const { outputFiles } = await build({
   entryPoints: ['main.js'],
   minify: true,
@@ -53,8 +76,10 @@ await writeFile('dist/index.html', index)
 // alongside the current one. Leave unrelated files alone.
 for (const file of await readdir('dist')) {
   if (
-    /^(survey-[a-f0-9]{12}\.glb|viewer-[a-f0-9]{12}\.js|inter-[a-f0-9]{12}\.woff2)$/.test(file) &&
-    ![modelURL, bundle, font].includes(file)
+    /^(survey-[a-f0-9]{12}\.glb|viewer-[a-f0-9]{12}\.js|inter-[a-f0-9]{12}\.woff2|(?:lighting|render)-[a-f0-9]{12}\.jpg)$/.test(
+      file,
+    ) &&
+    !current.has(file)
   )
     await unlink('dist/' + file)
 }

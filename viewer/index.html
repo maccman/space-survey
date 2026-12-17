@@ -23,6 +23,7 @@
         <div><h1></h1><p id="subtitle"></p></div>
       </div>
       <div id="actions">
+        <button id="renders" class="surface" data-icon="renders" aria-label="Room renders" title="Room renders" hidden><span>Renders</span></button>
         <button id="info" class="circle" data-icon="info" aria-label="Model information" title="Model information"></button>
         <a id="download" download="Space Survey.glb" data-icon="download" aria-label="Download GLB"><span>Download GLB</span></a>
       </div>
@@ -59,7 +60,7 @@
       <button class="expand" id="expand" aria-label="Full screen" title="Full screen" data-icon="expand"></button>
     </div>
     <div id="hint">Drag to orbit <em>·</em> Scroll to zoom</div>
-    <dialog aria-labelledby="about-title">
+    <dialog id="about" aria-labelledby="about-title">
       <button id="close" aria-label="Close" data-icon="close"></button>
       <h2 id="about-title">About the model</h2>
       <p id="description"></p><p id="detail"></p>
@@ -67,6 +68,21 @@
       <p>Drag to orbit. Use the right mouse button or two fingers to pan. Scroll or pinch to zoom. Select a room for a closer view.</p>
       <p id="walk-help" hidden>In Walk, drag to look around. Click the floor or map to move. Use WASD, the arrow keys or the touch joystick. Select Play tour for a guided walk. Escape returns to the dollhouse.</p>
       <p>Use the arrow keys to rotate the dollhouse, + and − to zoom, and Home to reset.</p>
+    </dialog>
+    <dialog id="gallery" aria-labelledby="render-title">
+      <div class="render-bar">
+        <h2 id="render-title" aria-live="polite"></h2>
+        <span id="render-index"></span>
+        <a id="save-render" download data-icon="download" aria-label="Download render" title="Download render"></a>
+        <button id="leave-gallery" data-icon="close" aria-label="Close renders" autofocus></button>
+      </div>
+      <img id="still" alt="">
+      <div class="render-bar">
+        <button id="previous-render" data-icon="previous" aria-label="Previous room"></button>
+        <span>Ray-traced render</span>
+        <button id="visit"></button>
+        <button id="next-render" data-icon="next" aria-label="Next room"></button>
+      </div>
     </dialog>
   </main>
   <script type="module" src="BUNDLE_URL"></script>

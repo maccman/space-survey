@@ -6,6 +6,9 @@ import {
   Box,
   PanelsTopLeft,
   Footprints,
+  Images,
+  ChevronLeft,
+  ChevronRight,
   Play,
   Pause,
   Map,
@@ -32,9 +35,13 @@ const home = { id: 'all', name: 'All rooms' }
 const rooms = [home, ...project.rooms]
 const canvas = document.querySelector('main > canvas')
 const canvasLabel = canvas.getAttribute('aria-label')
-const dialog = document.querySelector('dialog')
+const dialog = $('about')
+const gallery = $('gallery')
 const icons = {
   box: Box,
+  renders: Images,
+  previous: ChevronLeft,
+  next: ChevronRight,
   walk: Footprints,
   play: Play,
   pause: Pause,
@@ -116,8 +123,12 @@ async function openScene() {
   controls.maxPolarAngle = Math.PI * 0.46
   controls.zoomToCursor = true
   controls.rotateSpeed = 0.78
-  const model = prepareModel((await new GLTFLoader().loadAsync(project.modelURL)).scene)
-  const scene = stage(model, renderer, project.walk)
+  const [file, lighting] = await Promise.all([
+    new GLTFLoader().loadAsync(project.modelURL),
+    project.walk?.lighting ? new THREE.TextureLoader().loadAsync(project.walk.lighting.map) : null,
+  ])
+  const model = prepareModel(file.scene)
+  const scene = stage(model, renderer, project.walk, lighting)
   const render = shading(renderer, camera, scene)
   const labels = []
   let walking = false,
@@ -134,7 +145,7 @@ async function openScene() {
   let lastPaint = 0,
     settle
   const drawWalk = (moving) => {
-    scene.userData.updateMirrors(walk.camera)
+    scene.userData.updateMirrors(walk.camera, moving)
     render(walk.camera, moving)
   }
   function paint() {
@@ -142,10 +153,14 @@ async function openScene() {
     clearTimeout(settle)
     if (walking) {
       const now = performance.now()
-      const moving = now - lastPaint < 180
+      // A slow frame is still a moving frame during a route or joystick gesture.
+      const moving = walk.moving() || now - lastPaint < 180
       lastPaint = now
       drawWalk(moving)
-      if (moving) settle = setTimeout(() => drawWalk(false), 210)
+      if (moving)
+        settle = setTimeout(() => {
+          if (walking && !walk.moving()) drawWalk(false)
+        }, 210)
       return
     }
     render()
@@ -356,6 +371,55 @@ async function openScene() {
     walk?.pause()
     dialog.showModal()
   }
+  // These are stills from the same model. Browsing them does not move the
+  // interactive camera unless the viewer explicitly visits a bookmark.
+  const stills = project.rooms.filter((room) => room.render)
+  let rendered, returnHash
+  function showRender(room) {
+    const index = Math.max(0, stills.indexOf(room))
+    rendered = stills[index]
+    if (!rendered) return
+    if (!gallery.open) {
+      walk?.pause()
+      popover()
+      returnHash = location.hash
+      gallery.showModal()
+    }
+    $('render-title').textContent = rendered.name
+    $('render-index').textContent = index + 1 + ' / ' + stills.length
+    $('still').alt = rendered.name + ' · ray-traced model view'
+    $('still').src = $('save-render').href = rendered.render
+    $('save-render').download = rendered.id + '.jpg'
+    history.replaceState(null, '', '#render/' + rendered.id)
+  }
+  function stepRender(delta) {
+    const i = stills.indexOf(rendered)
+    showRender(stills[(i + delta + stills.length) % stills.length])
+  }
+  function closeRender() {
+    gallery.close()
+    history.replaceState(null, '', returnHash)
+  }
+  $('renders').hidden = !stills.length
+  $('renders').onclick = () =>
+    showRender(selected === home ? stills.find((r) => r.id === project.walk?.start) : selected)
+  $('previous-render').onclick = () => stepRender(-1)
+  $('next-render').onclick = () => stepRender(1)
+  $('previous-render').hidden = $('next-render').hidden = stills.length < 2
+  $('leave-gallery').onclick = closeRender
+  gallery.oncancel = (e) => {
+    e.preventDefault()
+    closeRender()
+  }
+  gallery.onkeydown = (e) => {
+    if (e.key === 'ArrowLeft') stepRender(-1)
+    if (e.key === 'ArrowRight') stepRender(1)
+  }
+  $('visit').textContent = project.walk ? 'Walk here' : 'View in 3D'
+  $('visit').onclick = () => {
+    closeRender()
+    navigate(rendered, false, true, !!project.walk)
+  }
   $('plan').onclick = () => navigate(selected, true)
   $('dollhouse').onclick = () => navigate(selected, false)
   $('reset').onclick = reset
@@ -364,12 +428,15 @@ async function openScene() {
   $('options').onchange = layers
   function link() {
     const [mode, id] = location.hash.slice(1).split('/')
-    navigate(rooms.find((r) => r.id === id) || home, mode === 'plan', true, mode === 'walk')
+    if (gallery.open) gallery.close()
+    const room = rooms.find((r) => r.id === id) || home
+    navigate(room, mode === 'plan', true, mode === 'walk' || mode === 'render')
+    if (mode === 'render' && room.render) showRender(room)
   }
   addEventListener('hashchange', link)
   addEventListener('resize', resize)
   addEventListener('keydown', (event) => {
-    if (dialog.open || event.metaKey || event.ctrlKey || event.altKey) return
+    if (gallery.open || dialog.open || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.key === 'Home') reset()
     if (walking) {
       if (event.key === 'Escape' && !event.defaultPrevented) navigate(selected, false, true)
