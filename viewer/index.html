@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f2">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="data:,">
+  <title>Space Survey</title>
+  <style>/* STYLE */</style>
+</head>
+<body>
+  <main>
+    <canvas tabindex="0" aria-label="3D model. Drag to orbit, right drag to pan, scroll to zoom. Arrow keys rotate, plus and minus zoom, Home resets."></canvas>
+    <div id="labels"></div>
+    <div id="status" role="status">Loading model…</div>
+    <header>
+      <div id="identity">
+        <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+          <path d="M2 11 20 1l18 10v18L20 39 2 29Z" fill="#242622"/>
+          <path d="m3 11 17 10 17-10M20 21v17M11 16l18-10M29 16v9l-9 5-9-5v-9" fill="none" stroke="white" stroke-width="1.6"/>
+        </svg>
+        <div><h1></h1><p id="subtitle"></p></div>
+      </div>
+      <div id="actions">
+        <button id="renders" class="surface" data-icon="renders" aria-label="Room renders" title="Room renders" hidden><span>Renders</span></button>
+        <button id="info" class="circle" data-icon="info" aria-label="Model information" title="Model information"></button>
+        <a id="download" download="Space Survey.glb" data-icon="download" aria-label="Download GLB"><span>Download GLB</span></a>
+      </div>
+    </header>
+    <nav class="surface" aria-label="View">
+      <button id="dollhouse" data-icon="box" aria-pressed="true">Dollhouse</button>
+      <button id="plan" data-icon="plan" aria-pressed="false">Floor plan</button>
+      <button id="walk" data-icon="walk" aria-pressed="false" hidden>Walk</button>
+    </nav>
+    <div id="walk-map" class="surface" hidden>
+      <canvas id="wayfinder" aria-label="Current location and direction. Select a place to walk there."></canvas>
+    </div>
+    <div id="stick" aria-hidden="true"><div id="knob"></div></div>
+    <div id="walk-tips" class="surface">Drag to look <em>·</em> Click floor or use WASD to move</div>
+    <span id="announce" role="status"></span>
+    <div id="scale"><span></span><i></i></div>
+    <div id="toolbar" class="surface" role="group" aria-label="Model controls">
+      <button id="rooms" data-icon="rooms" aria-controls="list" aria-expanded="false"><span>All rooms</span><i data-icon="chevron"></i></button>
+      <div id="list" class="popup surface" hidden></div>
+      <b></b>
+      <button id="tour" class="walk-only"><i class="play" data-icon="play"></i><i class="pause" data-icon="pause" hidden></i><span>Play tour</span><small id="progress"></small></button>
+      <button id="map" class="walk-only" data-icon="map" aria-pressed="true" aria-label="Floor map" title="Floor map"></button>
+      <button id="layers" data-icon="layers" aria-controls="options" aria-expanded="false" aria-label="Layers" title="Layers"></button>
+      <div id="options" class="popup surface" hidden>
+        <label>Furniture <input type="checkbox" checked id="furniture"></label>
+        <label>Full walls <input type="checkbox" id="walls"></label>
+        <label>Room labels <input type="checkbox" id="tags"></label>
+      </div>
+      <button id="reset" data-icon="reset" aria-label="Reset view" title="Reset view (Home)"></button>
+      <b id="zoom-divider"></b>
+      <button id="out" aria-label="Zoom out" title="Zoom out (−)" data-icon="minus"></button>
+      <button id="in" aria-label="Zoom in" title="Zoom in (+)" data-icon="plus"></button>
+      <b class="expand"></b>
+      <button class="expand" id="expand" aria-label="Full screen" title="Full screen" data-icon="expand"></button>
+    </div>
+    <div id="hint">Drag to orbit <em>·</em> Scroll to zoom</div>
+    <dialog id="about" aria-labelledby="about-title">
+      <button id="close" aria-label="Close" data-icon="close"></button>
+      <h2 id="about-title">About the model</h2>
+      <p id="description"></p><p id="detail"></p>
+      <h3>Navigation</h3>
+      <p>Drag to orbit. Use the right mouse button or two fingers to pan. Scroll or pinch to zoom. Select a room for a closer view.</p>
+      <p id="walk-help" hidden>In Walk, drag to look around. Click the floor or map to move. Use WASD, the arrow keys or the touch joystick. Select Play tour for a guided walk. Escape returns to the dollhouse.</p>
+      <p>Use the arrow keys to rotate the dollhouse, + and − to zoom, and Home to reset.</p>
+    </dialog>
+    <dialog id="gallery" aria-labelledby="render-title">
+      <div class="render-bar">
+        <h2 id="render-title" aria-live="polite"></h2>
+        <span id="render-index"></span>
+        <a id="save-render" download data-icon="download" aria-label="Download render" title="Download render"></a>
+        <button id="leave-gallery" data-icon="close" aria-label="Close renders" autofocus></button>
+      </div>
+      <img id="still" alt="">
+      <div class="render-bar">
+        <button id="previous-render" data-icon="previous" aria-label="Previous room"></button>
+        <span>Ray-traced render</span>
+        <button id="visit"></button>
+        <button id="next-render" data-icon="next" aria-label="Next room"></button>
+      </div>
+    </dialog>
+  </main>
+  <script type="module" src="BUNDLE_URL"></script>
+</body>
+</html>
